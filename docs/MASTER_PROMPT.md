@@ -48,8 +48,8 @@ Read `README.md`, `docs/plan.md`, `splits/README.md` and `src/` first.
 
 **Splits** (`splits/train.csv`, `val.csv`, `test.csv`; columns `path,label,group`; `path` relative to the data root)
 - About 70/15/15, both classes in each.
-- A `group` (actor, scene or recording session) appears in only one split. Random splitting of clips leaks information and gives fake high scores.
-- If groups cannot be read from the file names, create `splits/groups.csv` and ask the humans to fill it in by watching the videos. Do not invent groups.
+- For this project, the team chose one group per source video to evaluate on held-out incidents. Use the source path as the group ID and keep all clips from that video in one split.
+- Actors, scenes and recording sessions may recur across splits. State this limit when reporting results on held-out incidents.
 - If there are too few groups for a fixed validation set, propose grouped k-fold on train+validation and ask.
 - Once committed, the splits do not change.
 

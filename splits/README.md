@@ -1,26 +1,30 @@
 # Group annotations and dataset splits
 
-Open `groups.csv` and fill in the `group` column for every video. Keep the
-provided `path` and `label` columns. Watch the footage and use an anonymous ID
-such as `group-001`. Give videos the same ID when they share an actor, scene,
-or recording session that could leak information across splits. When a video
-connects two groups, use one ID for the combined group. Use the same IDs across
-both classes and leave uncertain rows blank until the team can review them.
+For dataset v1, each source video is a separate incident. The `group` column
+in `groups.csv` uses the lowercase relative path of that source video. All clips
+sampled from one source inherit its split. Actors, scenes and recording sessions
+may recur across splits, so these manifests measure performance on held-out
+incidents within the dataset.
 
-From the repository root with the project environment active, run the following
-once the group assignments are complete.
+| Split | Normal | Shoplifting | Total |
+| --- | ---: | ---: | ---: |
+| Train | 63 | 64 | 127 |
+| Validation | 14 | 14 | 28 |
+| Test | 13 | 14 | 27 |
+
+Use the committed manifests for dataset v1. When generating manifests in a
+fresh output directory, place `groups.csv` there and run the following from the
+repository root with the project environment active.
 
 ```powershell
-python -m src.make_splits --data-root data --splits-dir splits
+python -m src.make_splits --data-root data --splits-dir path/to/output
 ```
 
 The command writes `train.csv`, `val.csv`, and `test.csv` with columns
 `path,label,group`. Paths are relative to `data/`. Label `0` is Normal and label
 `1` is Shoplifting. Group IDs are trimmed and matched without regard to case.
-The target is 70/15/15 with both classes in each split. Actual proportions
-depend on group sizes. Review and commit the three manifests together. The
-command refuses to overwrite them on a rerun.
+The target is 70/15/15 with both classes in each split. The command refuses to
+overwrite existing manifests.
 
-Run `python -m src.make_splits --data-root data --splits-dir splits --init` to
-create the blank annotation template in a fresh splits directory. The command
-preserves an existing annotation sheet.
+Add `--init` to create a blank annotation template in a fresh splits directory.
+The command preserves an existing sheet.
