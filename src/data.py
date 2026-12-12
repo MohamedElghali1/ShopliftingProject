@@ -128,11 +128,14 @@ class VideoClipDataset(Dataset):
         positive_windows_csv: Path | None = None,
         training: bool = False,
         normal_clip_seconds: float = 2.0,
+        video_labels_only: bool = False,
     ):
-        """Index Normal windows and reviewed Shoplifting windows for this split."""
+        """Index reviewed clips, or cover entire videos for video-level supervision."""
         root = Path(data_root).resolve()
         if not isfinite(normal_clip_seconds) or normal_clip_seconds <= 0:
             raise ValueError("normal_clip_seconds must be finite and positive")
+        if video_labels_only and positive_windows_csv:
+            raise ValueError("provide a timing sheet only for clip-level supervision")
         annotations = read_positive_windows(Path(positive_windows_csv)) if positive_windows_csv else {}
         sources = {}
         with Path(split_csv).open(newline="", encoding="utf-8-sig") as file:
@@ -147,7 +150,7 @@ class VideoClipDataset(Dataset):
                 sources[row["path"]] = int(row["label"])
 
         missing = [path for path, label in sources.items() if label == 1 and path not in annotations]
-        if missing:
+        if missing and not video_labels_only:
             raise ValueError(f"{len(missing)} positive source videos need reviewed windows (first: {missing[0]})")
 
         self.training = training
@@ -157,14 +160,14 @@ class VideoClipDataset(Dataset):
             if not path.is_relative_to(root):
                 raise ValueError(f"source path is outside the data root: {name}")
             fps, count = video_metadata(path)
-            if label == 0:
+            if label == 0 or video_labels_only:
                 if name in annotations:
                     raise ValueError(f"positive window assigned to a Normal source: {name}")
                 length = max(1, round(min(normal_clip_seconds, count / fps) * fps))
-                self.clips.extend(
-                    Clip(path, start, start + length, label)
-                    for start in range(0, count - length + 1, length)
-                )
+                starts = list(range(0, count - length + 1, length))
+                if video_labels_only and starts[-1] + length < count:
+                    starts.append(count - length)
+                self.clips.extend(Clip(path, start, start + length, label) for start in starts)
             else:
                 for start, end in annotations[name]:
                     if end > (count + 0.5) / fps:
