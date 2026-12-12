@@ -14,6 +14,7 @@ Dataset: [MNNIT Shoplifting Dataset, version 1](https://data.mendeley.com/datase
 | `docs/plan.md` | weekly plan |
 | `docs/MASTER_PROMPT.md` | project specification and phase checklist |
 | `docs/CODE_GUIDE.md` | pipeline and Python code guide |
+| `docs/data_report.md` | dataset inventory and decoding results |
 | `experiments.csv` | one row per training run |
 
 ## Local setup on Windows
@@ -36,6 +37,16 @@ archive outside the checkout. If you saved it in Downloads, verify it with
 Compare the hash with
 `57657afeff84c44482327c46fdbb1f45b22e9f045bf44cdd31e368b07bebc93c`, then
 extract the archive into `data/` at the repository root.
+
+## Inspect the dataset
+
+From the repository root, run the inspector after extracting the videos. It
+decodes each file and prints class counts, duration estimates, recording formats,
+and files with decoding or metadata issues.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.inspect_data --data-root data
+```
 
 ## Rules
 - One branch per task, merged by pull request after a teammate reviews it.
