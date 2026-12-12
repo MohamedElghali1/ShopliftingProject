@@ -48,6 +48,12 @@ and files with decoding or metadata issues.
 .\.venv\Scripts\python.exe -m src.inspect_data --data-root data
 ```
 
+## Prepare grouped splits
+
+Fill in the blank group IDs in [`splits/groups.csv`](splits/groups.csv) using
+the [annotation instructions](splits/README.md). Then run
+`python -m src.make_splits --data-root data` in the project environment.
+
 ## Rules
 - One branch per task, merged by pull request after a teammate reviews it.
 - Never commit videos or model weights.
