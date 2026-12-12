@@ -21,13 +21,14 @@ data loader, training and evaluation files contain plans for later phases.
 | --- | --- |
 | `requirements.txt` | Uses package names such as `pandas` and `pytest` so everyone can install the project dependencies with the commands in the README. |
 | `src/inspect_data.py` | Run `python -m src.inspect_data --data-root data` in the project environment to print the class counts, durations, recording formats and flagged paths. |
-| `src/make_splits.py` | Run `python -m src.make_splits --data-root data` after reviewing group IDs to create the three split manifests and print their sizes and class counts. |
+| `src/make_splits.py` | Creates three split manifests from group assignments in a fresh output directory and prints their sizes and class counts. The dataset v1 manifests are already in `splits/`. |
 | `src/data.py` | Will read the split CSVs, decode frames and return a `(3, 16, 112, 112)` clip with a label such as `1` for shoplifting. |
 | `src/model.py` | Import `build_model` to construct R3D-18 with a trainable classification head. The example below prints the head. |
 | `src/train.py` | Will train and validate the model and save the checkpoint with the best validation F1. |
 | `src/evaluate.py` | Will calculate shoplifting precision, recall and F1, the confusion matrix and ROC-AUC. |
 | `splits/README.md` | Describes the CSV format `path,label,group`. Each group belongs to one split. |
-| `splits/groups.csv` | Lists one row per source video for the team to assign anonymous group IDs. |
+| `splits/groups.csv` | Lists one row per source video and uses that video's relative path as its group ID. |
+| `splits/train.csv`, `splits/val.csv`, `splits/test.csv` | Assign the 182 source videos to fixed train, validation, and test splits. |
 | `tests/test_make_splits.py` | Run `python -m pytest tests/test_make_splits.py` to check split boundaries, annotation validation, and overwrite protection. |
 | `experiments.csv` | Records the model, settings, validation F1 and notes for each training run. It currently contains the header. |
 | `notebooks/` | Will hold the Kaggle training notebook. |
@@ -63,7 +64,7 @@ data loader, training and evaluation files contain plans for later phases.
 
 - `Video` is an immutable record with a path, binary label, and group ID. It
   contains metadata only. OpenCV frames and tensors are unnecessary for splitting.
-- `read_groups(path, inventory)` reads the annotation CSV and checks every path
+- `read_groups(path, inventory)` reads the group CSV and checks every path
   and label against the inventory. It requires exactly one annotation per video
   and a filled group ID so duplicates, omissions, and blanks cannot affect splits.
 - `assign_groups(videos, seed)` returns a list of videos for each split. It

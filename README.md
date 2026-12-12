@@ -48,14 +48,13 @@ and files with decoding or metadata issues.
 .\.venv\Scripts\python.exe -m src.inspect_data --data-root data
 ```
 
-## Prepare grouped splits
+## Dataset splits
 
-Fill in the blank group IDs in [`splits/groups.csv`](splits/groups.csv) using
-the [annotation instructions](splits/README.md). Then run
-`python -m src.make_splits --data-root data` in the project environment.
+Use the fixed manifests in [`splits/`](splits/README.md). Each source video has
+its own group ID, and every clip from that source belongs to the same split.
 
 ## Rules
 - One branch per task, merged by pull request after a teammate reviews it.
 - Never commit videos or model weights.
-- Split by source video/scene; do not change the split once agreed.
+- Keep all clips from a source video in its assigned split. Use the agreed manifests for every run.
 - Run the test set once, after the team confirms the final model and threshold.

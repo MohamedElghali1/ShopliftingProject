@@ -27,9 +27,10 @@ python -m src.inspect_data --data-root data
 
 ## Decisions for later phases
 
-The filenames contain the class and a sequence number. They give no actor,
-scene, or recording-session information. The team needs to review the footage
-and assign shared group IDs before a grouped split can be made.
+The filenames contain the class and a sequence number. The team confirmed
+that each source video represents a distinct incident and chose its relative
+path as the group ID. This supports evaluation on held-out incidents within the
+dataset. Actors, scenes and recording sessions could recur across splits.
 
 Positive source videos run from 7.03 to 13.47 seconds. Ask reviewers to mark
 when the theft is visible before labeling shorter windows from these videos.
