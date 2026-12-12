@@ -45,11 +45,12 @@ Read `README.md`, `docs/plan.md`, `splits/README.md` and `src/` first.
 - Scale to [0, 1], then normalize with mean `[0.43216, 0.394666, 0.37645]` and std `[0.22803, 0.22145, 0.216989]`.
 - Train: random crop and horizontal flip, identical for every frame of a clip. Validation and test: center crop, no randomness.
 - Clip sampling: decide after measuring durations. If videos are much longer than a few seconds, cut them into clips, make sure positive clips really contain the theft (ask the human to mark the times), and give all clips of a video the same split.
+- The team approved an additional video-label-only MIL experiment. Cover both classes with two-second windows and use the largest clip log-odds as the video's log-odds. Train on source labels. Reserve reviewed timestamps for checking temporal localization and for the optional clip-supervised workflow.
 
 **Splits** (`splits/train.csv`, `val.csv`, `test.csv`; columns `path,label,group`; `path` relative to the data root)
 - About 70/15/15, both classes in each.
-- A `group` (actor, scene or recording session) appears in only one split. Random splitting of clips leaks information and gives fake high scores.
-- If groups cannot be read from the file names, create `splits/groups.csv` and ask the humans to fill it in by watching the videos. Do not invent groups.
+- For this project, the team chose one group per source video to evaluate on held-out incidents. Use the source path as the group ID and keep all clips from that video in one split.
+- Actors, scenes and recording sessions may recur across splits. State this limit when reporting results on held-out incidents.
 - If there are too few groups for a fixed validation set, propose grouped k-fold on train+validation and ask.
 - Once committed, the splits do not change.
 
