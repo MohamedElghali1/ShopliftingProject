@@ -88,6 +88,7 @@ with the same training settings. Run `python -m src.train --help` for options.
 Check proposed validation timestamps in
 [`splits/mil_validation_timestamps.csv`](splits/mil_validation_timestamps.csv)
 in the original footage before using them to assess temporal localization.
+The first run is summarized in the [MIL validation report](docs/mil_results.md).
 
 ## Rules
 - One branch per task, merged by pull request after a teammate reviews it.
