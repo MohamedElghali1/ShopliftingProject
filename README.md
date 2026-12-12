@@ -53,6 +53,19 @@ and files with decoding or metadata issues.
 Use the fixed manifests in [`splits/`](splits/README.md). Each source video has
 its own group ID, and every clip from that source belongs to the same split.
 
+## Prepare clips
+
+Fill in the start and end times for every Shoplifting source in
+[`splits/positive_windows.csv`](splits/positive_windows.csv). Mark a roughly
+two-second interval in which the theft is visible. Use decimal seconds from
+the start of the source video. Add another row with the same path if the video
+has a separate window that should also receive a positive label.
+
+The loader samples 16 RGB frames per clip. It uses consecutive two-second
+windows for Normal sources and only the reviewed intervals for Shoplifting
+sources. See the [code guide](docs/CODE_GUIDE.md) for the loader example and
+run `python -m pytest` in the project environment to check the preprocessing.
+
 ## Rules
 - One branch per task, merged by pull request after a teammate reviews it.
 - Never commit videos or model weights.
