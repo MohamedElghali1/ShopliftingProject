@@ -12,8 +12,8 @@ flowchart LR
     D --> F[Measure performance in src/evaluate.py]
 ```
 
-The dataset inspector, split generator, and model builder are implemented. The
-data loader, training and evaluation files contain plans for later phases.
+The dataset inspector, split generator, clip loader and model builder are
+implemented. The training and evaluation files contain plans for later phases.
 
 ## Repository files
 
@@ -22,13 +22,15 @@ data loader, training and evaluation files contain plans for later phases.
 | `requirements.txt` | Uses package names such as `pandas` and `pytest` so everyone can install the project dependencies with the commands in the README. |
 | `src/inspect_data.py` | Run `python -m src.inspect_data --data-root data` in the project environment to print the class counts, durations, recording formats and flagged paths. |
 | `src/make_splits.py` | Creates three split manifests from group assignments in a fresh output directory and prints their sizes and class counts. The dataset v1 manifests are already in `splits/`. |
-| `src/data.py` | Will read the split CSVs, decode frames and return a `(3, 16, 112, 112)` clip with a label such as `1` for shoplifting. |
+| `src/data.py` | Reads one split and returns normalized clip tensors shaped `(3, 16, 112, 112)` with binary labels. |
 | `src/model.py` | Import `build_model` to construct R3D-18 with a trainable classification head. The example below prints the head. |
 | `src/train.py` | Will train and validate the model and save the checkpoint with the best validation F1. |
 | `src/evaluate.py` | Will calculate shoplifting precision, recall and F1, the confusion matrix and ROC-AUC. |
 | `splits/README.md` | Describes the CSV format `path,label,group`. Each group belongs to one split. |
 | `splits/groups.csv` | Lists one row per source video and uses that video's relative path as its group ID. |
 | `splits/train.csv`, `splits/val.csv`, `splits/test.csv` | Assign the 182 source videos to fixed train, validation, and test splits. |
+| `splits/positive_windows.csv` | Records reviewed time intervals for positive clips. Each row has a source path, start time and end time in seconds. |
+| `tests/test_data.py` | Run `python -m pytest tests/test_data.py` to check decoded RGB colors, tensor shape, clip windows and shared augmentation. |
 | `tests/test_make_splits.py` | Run `python -m pytest tests/test_make_splits.py` to check split boundaries, annotation validation, and overwrite protection. |
 | `experiments.csv` | Records the model, settings, validation F1 and notes for each training run. It currently contains the header. |
 | `notebooks/` | Will hold the Kaggle training notebook. |
@@ -87,6 +89,62 @@ data loader, training and evaluation files contain plans for later phases.
 The split tests write synthetic manifests and check both class coverage and the
 absence of shared file paths or group IDs. They also check that blank annotations,
 insufficient groups and existing manifests fail without replacing saved splits.
+
+## `src/data.py`
+
+- `Clip` stores the video path, first frame, frame after the last frame, and
+  binary label. The end is exclusive, so frames `60` through `119` are stored
+  as `[60, 120)`.
+- `read_positive_windows(path)` reads the review sheet and returns a list of
+  `(start, end)` time pairs per path. It checks that entered times are finite,
+  ordered, and unique. Blank template rows are skipped so the dataset can
+  report the positive sources that still need review.
+- `video_metadata(path)` returns `(fps, frame_count)`. It validates both
+  values before the dataset converts seconds to frame indices, then releases
+  the OpenCV reader.
+- `read_rgb_clip(clip)` selects 16 evenly spaced frame indices between the
+  clip's first and last frames. It seeks to the start, decodes in order, and
+  repeats frames when an interval has fewer than 16. It resizes selected
+  frames to height 128 and width 171 and converts OpenCV's BGR to RGB.
+  It returns a `uint8` array shaped `(16, 128, 171, 3)`.
+- `preprocess_clip(frames, training)` chooses the crop once and applies it to
+  every frame. During training it can also flip the entire clip horizontally.
+  Using the same transform throughout preserves the motion between frames.
+  During validation and test it always center-crops. It moves channels to the
+  front, divides pixel values by 255 and applies the R3D-18 channel means and
+  standard deviations. The result is a `float32` tensor shaped
+  `(3, 16, 112, 112)`.
+- `VideoClipDataset.__init__` reads source paths from one fixed split. For
+  Normal sources, it indexes consecutive two-second windows and skips a
+  shorter trailing remainder. A source shorter than two seconds supplies
+  one window. For Shoplifting sources, it requires at least one reviewed
+  interval per source and converts its times to frame indices. Every interval
+  inherits the source video's split. The loader indexes intervals first and
+  opens the video again only when a clip is requested.
+- `VideoClipDataset.__len__` returns the number of indexed clips.
+  `VideoClipDataset.__getitem__` decodes one indexed clip, applies the
+  preprocessing, and returns `(clip_tensor, label)`. A PyTorch `DataLoader`
+  stacks the tensors into `(batch, 3, 16, 112, 112)`.
+
+After filling the training sources' positive windows, run this example from
+the repository root with the project environment active.
+
+```python
+from pathlib import Path
+from src.data import VideoClipDataset
+
+dataset = VideoClipDataset(
+    Path("data"),
+    Path("splits/train.csv"),
+    Path("splits/positive_windows.csv"),
+    training=True,
+)
+clip, label = dataset[0]
+print(tuple(clip.shape), label)
+```
+
+The first training source is Normal, so this prints `(3, 16, 112, 112) 0`.
+Pass `training=False` for deterministic validation and test preprocessing.
 
 ## `src/model.py`
 
@@ -150,6 +208,9 @@ Expected output from the default classifier is
 - If the inspector flags a frame count mismatch, check the source video. The
   container might report an inaccurate frame count, or decoding might have
   stopped early.
+- If the loader reports missing positive windows, review the named source and
+  enter its start and end times in `splits/positive_windows.csv`. If a window
+  falls outside the video, check both times against the playback duration.
 
 ## Questions an examiner might ask
 
