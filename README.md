@@ -8,7 +8,7 @@ Dataset: [MNNIT Shoplifting Dataset, version 1](https://data.mendeley.com/datase
 | Path | Contents |
 |---|---|
 | `src/` | data loading, model, training, evaluation |
-| `notebooks/` | Kaggle/Colab notebooks that import from `src/` |
+| `notebooks/` | [Runnable Python notebooks](notebooks/README.md) with Markdown walkthroughs |
 | `splits/` | the fixed train/validation/test lists |
 | `data/` | local videos (never committed) |
 | `docs/plan.md` | weekly plan |
