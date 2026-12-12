@@ -4,21 +4,23 @@
 
 ```mermaid
 flowchart LR
-    A[Dataset videos] --> B[Inspect videos and assign group-based splits]
-    B --> C[Decode and preprocess 16 frames in src/data.py]
+    A[Dataset videos] --> B[Inspect videos in src/inspect_data.py]
+    B --> S[Assign group-based splits]
+    S --> C[Decode and preprocess 16 frames in src/data.py]
     C --> D[Score the clip with R3D-18 in src/model.py]
     D --> E[Train and save a checkpoint in src/train.py]
     D --> F[Measure performance in src/evaluate.py]
 ```
 
-Phase 0 sets up the Python environment. The model builder is implemented.
-The data, training and evaluation files contain plans for later phases.
+The dataset inspector and model builder are implemented. The data loader,
+training and evaluation files contain plans for later phases.
 
 ## Repository files
 
 | File or directory | Purpose and use |
 | --- | --- |
 | `requirements.txt` | Uses package names such as `pandas` and `pytest` so everyone can install the project dependencies with the commands in the README. |
+| `src/inspect_data.py` | Run `python -m src.inspect_data --data-root data` in the project environment to print the class counts, durations, recording formats and flagged paths. |
 | `src/data.py` | Will read the split CSVs, decode frames and return a `(3, 16, 112, 112)` clip with a label such as `1` for shoplifting. |
 | `src/model.py` | Import `build_model` to construct R3D-18 with a trainable classification head. The example below prints the head. |
 | `src/train.py` | Will train and validate the model and save the checkpoint with the best validation F1. |
@@ -28,8 +30,30 @@ The data, training and evaluation files contain plans for later phases.
 | `notebooks/` | Will hold the Kaggle training notebook. |
 | `README.md` | Gives the environment setup, dataset source and repository rules. |
 | `docs/MASTER_PROMPT.md` | Defines the technical specification and the review gate for each phase. |
+| `docs/data_report.md` | Records the inventory results and the observations that affect clip sampling and grouping. |
 | `docs/plan.md` | Lists the weekly work for the three team members. |
 | `.gitignore` | Keeps local items such as videos, weights and `.venv/` out of Git. |
+
+## `src/inspect_data.py`
+
+- `VideoInfo` stores a path relative to the data root, a class name, the decoded
+  frame count, first-frame resolution as `(width, height)`, the reported frame
+  rate, and any inspection issues. The resolution and frame rate start empty
+  because an unreadable file may provide neither.
+- `inspect_video(data_root, path, label)` opens one video and returns a
+  `VideoInfo`. OpenCV returns each decoded color frame as an array shaped
+  `(height, width, 3)`. The inspector reads to the end and compares the number
+  of decoded frames with the container's declared count. Opening a file or
+  reading its first frame alone could miss errors later in the video. The
+  `finally` block releases the file even when inspection stops early.
+- `print_summary(videos)` prints counts and estimates duration by dividing the
+  decoded frame count by the reported frame rate. It uses videos without flags
+  for duration statistics so a partial decode does not appear to be a short
+  recording. For example, the v1 run printed `Video files: 182`.
+- `main()` finds supported video files under the requested data root. A video
+  must be inside exactly one of the recognized class folders, so an ambiguous
+  path stops the scan with a message. It sends the measured records to
+  `print_summary`.
 
 ## `src/model.py`
 
@@ -90,6 +114,9 @@ Expected output from the default classifier is
   Once downloaded, PyTorch can reuse the cached weights.
 - If videos are missing in later phases, check that the archive was extracted
   under `data/` and that CSV paths are relative to the data root.
+- If the inspector flags a frame count mismatch, check the source video. The
+  container might report an inaccurate frame count, or decoding might have
+  stopped early.
 
 ## Questions an examiner might ask
 
