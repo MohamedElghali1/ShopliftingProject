@@ -5,15 +5,15 @@
 ```mermaid
 flowchart LR
     A[Dataset videos] --> B[Inspect videos in src/inspect_data.py]
-    B --> S[Assign group-based splits]
+    B --> S[Assign group-based splits in src/make_splits.py]
     S --> C[Decode and preprocess 16 frames in src/data.py]
     C --> D[Score the clip with R3D-18 in src/model.py]
     D --> E[Train and save a checkpoint in src/train.py]
     D --> F[Measure performance in src/evaluate.py]
 ```
 
-The dataset inspector and model builder are implemented. The data loader,
-training and evaluation files contain plans for later phases.
+The dataset inspector, split generator, and model builder are implemented. The
+data loader, training and evaluation files contain plans for later phases.
 
 ## Repository files
 
@@ -21,11 +21,14 @@ training and evaluation files contain plans for later phases.
 | --- | --- |
 | `requirements.txt` | Uses package names such as `pandas` and `pytest` so everyone can install the project dependencies with the commands in the README. |
 | `src/inspect_data.py` | Run `python -m src.inspect_data --data-root data` in the project environment to print the class counts, durations, recording formats and flagged paths. |
+| `src/make_splits.py` | Run `python -m src.make_splits --data-root data` after reviewing group IDs to create the three split manifests and print their sizes and class counts. |
 | `src/data.py` | Will read the split CSVs, decode frames and return a `(3, 16, 112, 112)` clip with a label such as `1` for shoplifting. |
 | `src/model.py` | Import `build_model` to construct R3D-18 with a trainable classification head. The example below prints the head. |
 | `src/train.py` | Will train and validate the model and save the checkpoint with the best validation F1. |
 | `src/evaluate.py` | Will calculate shoplifting precision, recall and F1, the confusion matrix and ROC-AUC. |
 | `splits/README.md` | Describes the CSV format `path,label,group`. Each group belongs to one split. |
+| `splits/groups.csv` | Lists one row per source video for the team to assign anonymous group IDs. |
+| `tests/test_make_splits.py` | Run `python -m pytest tests/test_make_splits.py` to check split boundaries, annotation validation, and overwrite protection. |
 | `experiments.csv` | Records the model, settings, validation F1 and notes for each training run. It currently contains the header. |
 | `notebooks/` | Will hold the Kaggle training notebook. |
 | `README.md` | Gives the environment setup, dataset source and repository rules. |
@@ -50,10 +53,39 @@ training and evaluation files contain plans for later phases.
   decoded frame count by the reported frame rate. It uses videos without flags
   for duration statistics so a partial decode does not appear to be a short
   recording. For example, the v1 run printed `Video files: 182`.
-- `main()` finds supported video files under the requested data root. A video
-  must be inside exactly one of the recognized class folders, so an ambiguous
-  path stops the scan with a message. It sends the measured records to
-  `print_summary`.
+- `find_labeled_videos(data_root)` returns paths paired with class names. A
+  video must be inside exactly one recognized class folder so ambiguous paths
+  stop the scan with a message. The split script uses the same inventory rules.
+- `main()` reads the data root from the command line, calls the finder and
+  inspector, and passes the measured records to `print_summary`.
+
+## `src/make_splits.py`
+
+- `Video` is an immutable record with a path, binary label, and group ID. It
+  contains metadata only. OpenCV frames and tensors are unnecessary for splitting.
+- `read_groups(path, inventory)` reads the annotation CSV and checks every path
+  and label against the inventory. It requires exactly one annotation per video
+  and a filled group ID so duplicates, omissions, and blanks cannot affect splits.
+- `assign_groups(videos, seed)` returns a list of videos for each split. It
+  keeps every group together and starts each split with a mixed-class group or
+  a pair of groups that supply both classes. It tries several seeded starting
+  assignments and then places larger groups first, choosing the placement
+  that increases the size error the least. The best assignment is reproducible
+  with the same inputs and seed. Large groups can limit how close it gets to
+  the target proportions.
+- `split_error(counts, totals, ratio)` computes the squared difference between
+  each class's assigned share and its target share. Equal weight per class
+  makes the search consider the distribution of both labels.
+- `write_csvs(directory, files)` writes the annotation sheet or split manifests.
+  It opens each file in exclusive creation mode so a rerun preserves existing
+  files, and removes outputs from its own attempt if a write fails.
+- `main()` parses the CLI settings and builds the inventory. `--init` writes one
+  blank group entry per video. The default command verifies the annotations,
+  assigns groups, writes the manifests and prints the count per class.
+
+The split tests write synthetic manifests and check both class coverage and the
+absence of shared file paths or group IDs. They also check that blank annotations,
+insufficient groups and existing manifests fail without replacing saved splits.
 
 ## `src/model.py`
 

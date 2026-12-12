@@ -98,17 +98,10 @@ def print_summary(videos: list[VideoInfo]) -> None:
         print(f"  {video.path.as_posix()}: {', '.join(video.issues)}")
 
 
-def main() -> None:
-    """Find videos beneath Normal and Shoplifting directories and audit them."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--data-root", type=Path, default=Path("data"),
-        help="directory containing the class folders, directly or nested (default: data)",
-    )
-    args = parser.parse_args()
-    data_root = args.data_root.resolve()
+def find_labeled_videos(data_root: Path) -> list[tuple[Path, str]]:
+    """Find videos under one recognized class folder and return their labels."""
     if not data_root.is_dir():
-        parser.error(f"data directory does not exist: {data_root}")
+        raise ValueError(f"data directory does not exist: {data_root}")
 
     labeled_paths = []
     for path in sorted(data_root.rglob("*")):
@@ -121,12 +114,28 @@ def main() -> None:
             if part.lower() in CLASS_NAMES
         }
         if len(labels) != 1:
-            parser.error(f"expected one class directory for {relative_path.as_posix()}")
+            raise ValueError(f"expected one class directory for {relative_path.as_posix()}")
         labeled_paths.append((path, labels.pop()))
 
     if not labeled_paths:
-        parser.error(f"no videos found in {data_root}; extract Dataset.zip first")
+        raise ValueError(f"no videos found in {data_root}; extract Dataset.zip first")
 
+    return labeled_paths
+
+
+def main() -> None:
+    """Parse the data root, audit the labeled videos, and print a summary."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--data-root", type=Path, default=Path("data"),
+        help="directory containing the class folders, directly or nested (default: data)",
+    )
+    args = parser.parse_args()
+    data_root = args.data_root.resolve()
+    try:
+        labeled_paths = find_labeled_videos(data_root)
+    except ValueError as error:
+        parser.error(str(error))
     print_summary([inspect_video(data_root, path, label) for path, label in labeled_paths])
 
 
