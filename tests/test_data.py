@@ -88,3 +88,14 @@ def test_training_shares_crop_and_flip_across_frames(monkeypatch):
     std = torch.tensor(R3D_STD).view(3, 1, 1, 1)
     rgb = ((tensor * std + mean) * 255).round().permute(1, 2, 3, 0).numpy()
     np.testing.assert_array_equal(rgb, np.broadcast_to(expected, (16, 112, 112, 3)))
+
+
+def test_video_label_mode_covers_the_end_of_a_positive_source(video):
+    """MIL windows include the end of a positive source and need no timestamps."""
+    split = video.parent / "train.csv"
+    split.write_text("path,label,group\nsample.avi,1,source-1\n", encoding="utf-8")
+    dataset = VideoClipDataset(video.parent, split, video_labels_only=True)
+    assert [(item.start_frame, item.end_frame) for item in dataset.clips] == [
+        (0, 16), (16, 32), (24, 40),
+    ]
+    assert all(item.label == 1 for item in dataset.clips)

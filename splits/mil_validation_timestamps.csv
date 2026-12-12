@@ -1,0 +1,7 @@
+path,candidate_start_seconds,candidate_end_seconds,observation,start_seconds,end_seconds
+Dataset/Shoplifting/Shoplifting (59).mp4,5.67,6.33,Hand moves from the table area toward the trouser pocket and the item is hard to see.,,
+Dataset/Shoplifting/Shoplifting (19).mp4,5.33,6.33,Hands move from chest level to the front trouser pocket.,,
+Dataset/Shoplifting/Shoplifting (14).mp4,5.67,6.67,An orange item is raised and then obscured near the bag opening.,,
+Dataset/Shoplifting/Shoplifting (40).mp4,5.00,5.67,Hand moves from the table to the trouser pocket.,,
+Dataset/Shoplifting/Shoplifting (3).mp4,,,Hand movements near the upper body are visible but the item transfer is unclear.,,
+Dataset/Shoplifting/Shoplifting (57).mp4,4.33,5.33,A light item is lowered toward the bag opening.,,
