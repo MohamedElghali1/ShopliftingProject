@@ -22,44 +22,32 @@ def assign_groups(videos, seed):
     groups = defaultdict(list)
     for video in videos:
         groups[video["group"]].append(video)
+    # A group can hold several videos, sometimes of both classes.
     group_counts = {name: Counter(v["label"] for v in rows) for name, rows in groups.items()}
     totals = Counter(v["label"] for v in videos)
-
-    # Assumes each group holds one class, which is true when a group is one video.
-    normal = sorted(name for name, counts in group_counts.items() if counts["0"])
-    theft = sorted(name for name, counts in group_counts.items() if counts["1"])
+    names = sorted(groups)
 
     rng = random.Random(seed)
     best_error = float("inf")
     for _ in range(ATTEMPTS):
-        # Give every split one normal and one shoplifting group to begin with.
-        rng.shuffle(normal)
-        rng.shuffle(theft)
-        pairs = list(zip(normal, theft))
-        rng.shuffle(pairs)
-        assignment = {split: list(pair) for split, pair in zip(RATIOS, pairs)}
-        counts = {
-            split: group_counts[first] + group_counts[second]
-            for split, (first, second) in assignment.items()
-        }
-
-        # Add the other groups, biggest first, each to the split that needs it most.
-        used = {name for names in assignment.values() for name in names}
-        remaining = sorted(groups.keys() - used)
-        rng.shuffle(remaining)
-        remaining.sort(key=lambda name: len(groups[name]), reverse=True)
-        for name in remaining:
+        # Biggest groups first; groups of the same size come in a random order.
+        rng.shuffle(names)
+        order = sorted(names, key=lambda name: len(groups[name]), reverse=True)
+        assignment = {split: [] for split in RATIOS}
+        counts = {split: Counter() for split in RATIOS}
+        for name in order:
 
             def cost(split):
                 after = split_error(counts[split] + group_counts[name], totals, RATIOS[split])
                 return after - split_error(counts[split], totals, RATIOS[split])
 
-            chosen = min(RATIOS, key=cost)
+            chosen = min(RATIOS, key=cost)  # the split that needs this group most
             assignment[chosen].append(name)
             counts[chosen] += group_counts[name]
 
         error = sum(split_error(counts[s], totals, RATIOS[s]) for s in RATIOS)
-        if error < best_error:
+        both_classes = all(counts[s][label] for s in RATIOS for label in totals)
+        if both_classes and error < best_error:
             best_error, best = error, assignment
 
     return {

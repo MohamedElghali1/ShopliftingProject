@@ -16,6 +16,7 @@ Dataset: [MNNIT Shoplifting Dataset, version 1](https://data.mendeley.com/datase
 | `docs/MASTER_PROMPT.md` | project specification and phase checklist |
 | `docs/CODE_GUIDE.md` | every line of the code, explained |
 | `docs/data_report.md` | dataset inventory and decoding results |
+| `docs/error_analysis.md` | mistakes, Grad-CAM, demo and the shared-footage problem |
 | `experiments.csv` | one row per training run |
 
 ## Local setup on Windows
@@ -51,8 +52,8 @@ and files with decoding or metadata issues.
 
 ## Dataset splits
 
-Use the fixed manifests in [`splits/`](splits/README.md). Each source video has
-its own group ID, and every clip from that source belongs to the same split.
+Use the fixed manifests in [`splits/`](splits/README.md). Videos that share
+footage have one group ID and belong to the same split.
 
 ## Train and validate with video labels
 
@@ -105,6 +106,26 @@ The command writes `best.pt`, `latest.pt`, `validation_metrics.json` and
 `validation_windows.csv` to `data/mil-r3d18-stage2/`. To continue from the
 last saved epoch, pass `--resume` and a larger total epoch limit, for example
 `python -m src.finetune --resume --epochs 16`.
+
+## Error analysis and demo
+
+```powershell
+.\.venv\Scripts\python.exe -m src.errors --results data/mil-r3d18-stage2
+.\.venv\Scripts\python.exe -m src.gradcam "data/Dataset/Normal/Normal (37).mp4" --checkpoint data/mil-r3d18-stage2/best.pt
+.\.venv\Scripts\python.exe -m src.demo "data/Dataset/Shoplifting/Shoplifting (37).mp4" --checkpoint data/mil-r3d18-stage2/best.pt
+.\.venv\Scripts\python.exe -m src.check_overlap
+```
+
+The [error analysis](docs/error_analysis.md) reports the results.
+
+## Final test run
+
+Run this once, after the team agrees on the model. Nothing is tuned on the test
+set. `--split val` rehearses the same code on validation.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.final_run --checkpoint data/mil-r3d18-stage2/best.pt --split test
+```
 
 Run the tests from the repository root.
 

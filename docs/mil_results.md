@@ -1,5 +1,21 @@
 # Frozen R3D-18 MIL validation
 
+## Current results
+
+The splits were rebuilt so that videos sharing footage stay together. The
+current validation results for all three models are in
+[error_analysis.md](error_analysis.md):
+
+| Metric | Frozen R3D-18 | Frozen 2D ResNet-18 | Fine-tuned R3D-18 |
+| --- | ---: | ---: | ---: |
+| F1 | 0.857 | 0.765 | 0.929 |
+| ROC-AUC | 0.862 | 0.653 | 0.913 |
+
+## Earlier results on the first splits (do not quote)
+
+> Everything below used splits in which footage was shared between training,
+> validation and test. It is kept as a record only.
+
 The first MIL run used 127 training videos and 28 validation videos from the
 fixed MNNIT v1 splits. R3D-18 encoded 768 training clips and 170 validation
 clips on CPU. It used two-second windows and added a final window if needed
