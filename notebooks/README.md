@@ -31,5 +31,9 @@ notebook in VS Code with the `.venv` kernel, or start JupyterLab:
 Run the cells from top to bottom. Slow steps are switched off; set the switch at
 the top of the cell to `True` to run them.
 
+In notebooks 06 and 07, use `MODEL = "r3d18"` for the video encoder or
+`MODEL = "resnet18"` for the 2D baseline. Select the same model in both
+notebooks. Each model has a separate output folder under `data/notebooks/`.
+
 On Kaggle, copy the whole repository to `/kaggle/working/ShopliftingProject`,
 attach the dataset, and turn internet on for the first download of the weights.

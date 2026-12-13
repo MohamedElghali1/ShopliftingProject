@@ -13,6 +13,8 @@ RESIZE_WIDTH = 171
 CROP_SIZE = 112
 R3D_MEAN = (0.43216, 0.394666, 0.37645)
 R3D_STD = (0.22803, 0.22145, 0.216989)
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
 def read_split(split_csv):
@@ -59,7 +61,7 @@ def read_frames(video_path, start, end):
     return np.stack(frames)
 
 
-def preprocess_clip(frames, training=False):
+def preprocess_clip(frames, training=False, model_name="r3d18"):
     """Crop, maybe flip, and normalize a clip. Returns shape (3, 16, 112, 112)."""
     max_top = RESIZE_HEIGHT - CROP_SIZE
     max_left = RESIZE_WIDTH - CROP_SIZE
@@ -74,6 +76,7 @@ def preprocess_clip(frames, training=False):
         frames = frames[:, :, ::-1]  # mirror left to right
 
     clip = torch.from_numpy(frames.copy()).permute(3, 0, 1, 2).float() / 255
-    mean = torch.tensor(R3D_MEAN).view(3, 1, 1, 1)
-    std = torch.tensor(R3D_STD).view(3, 1, 1, 1)
+    mean, std = (IMAGENET_MEAN, IMAGENET_STD) if model_name == "resnet18" else (R3D_MEAN, R3D_STD)
+    mean = torch.tensor(mean).view(3, 1, 1, 1)
+    std = torch.tensor(std).view(3, 1, 1, 1)
     return (clip - mean) / std
