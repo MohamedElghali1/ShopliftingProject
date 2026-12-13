@@ -72,6 +72,20 @@ The output folder `data/mil-r3d18/` contains the saved features, `best.pt`,
 `python -m src.train --help` for the settings. If you replace the videos, delete
 `train-features.pt` and `val-features.pt` so they are computed again.
 
+To train and validate the 2D baseline, use the same PowerShell session and run
+these commands.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.train --model resnet18
+.\.venv\Scripts\python.exe -m src.evaluate --model resnet18
+```
+
+The 2D model scores the same 16 frames individually with ImageNet ResNet-18.
+It averages frame features before the linear head, which gives the same clip
+score as averaging frame scores. Both runs use the same MIL loss, splits, and
+threshold selection. The baseline saves its features and results in
+`data/mil-resnet18/`.
+
 Run the tests from the repository root.
 
 ```powershell
@@ -81,7 +95,7 @@ Run the tests from the repository root.
 Check proposed validation timestamps in
 [`splits/mil_validation_timestamps.csv`](splits/mil_validation_timestamps.csv)
 in the original footage before using them to assess temporal localization.
-The first run is summarized in the [MIL validation report](docs/mil_results.md).
+The [MIL validation report](docs/mil_results.md) compares both frozen models.
 
 ## Rules
 - One branch per task, merged by pull request after a teammate reviews it.

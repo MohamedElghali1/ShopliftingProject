@@ -1,14 +1,14 @@
 # Code guide: every line explained
 
-This project decides whether a short video shows **shoplifting** or **normal** behaviour. This guide explains every non-blank line of code, including the notebooks. Phases 0–4 are done; the 2D baseline, fine-tuning, Grad-CAM, the demo and the final test run are not.
+The project uses video scores to flag clips from a staged dataset for review. This guide explains every non-blank line of code, including the notebooks. Phase 5 adds a frozen 2D baseline for comparison with the frozen R3D-18 run.
 
 ## 1. The big picture
 
 ```mermaid
 flowchart LR
     V[Videos] --> D[data.py: 2 s windows, 16 frames each]
-    D --> M[model.py: frozen R3D-18 gives 512 numbers per clip]
-    M --> P[mil.py: score every clip, keep the highest]
+    D --> M[model.py: frozen R3D-18 or 2D ResNet-18]
+    M --> P[mil.py: encode and score clips, keep the highest per video]
     P --> T[train.py: learn the last layer]
     P --> E[evaluate.py: metrics]
     S[make_splits.py: train / val / test lists] --> D
@@ -26,10 +26,12 @@ Set up the environment as described in the [README](../README.md), then, from th
 | `python -m src.inspect_data --data-root data` | prints a report on the videos |
 | `python -m src.train` | builds features, then trains (the first run is the slow one) |
 | `python -m src.evaluate` | scores the validation videos with the saved model |
+| `python -m src.train --model resnet18` | encodes clips with 2D ResNet-18 and trains the same MIL head |
+| `python -m src.evaluate --model resnet18` | scores the validation videos with the saved 2D baseline |
 
 The [notebooks](../notebooks/) run the same code step by step. Open them in Jupyter or VS Code and run the cells from top to bottom; section 4 explains each one. Line numbers there restart in every cell.
 
-`train` prints one line per epoch (`epoch 01  train_loss=…  val_loss=…  val_f1=…  threshold=…`) followed by the metrics. It writes `best.pt`, `validation_metrics.json`, `validation_windows.csv` and the two feature files into `data/mil-r3d18/`.
+`train` prints one line per epoch (`epoch 01  train_loss=…  val_loss=…  val_f1=…  threshold=…`) followed by the metrics. Each model writes `best.pt`, `validation_metrics.json`, `validation_windows.csv` and two feature files to its own folder, `data/mil-r3d18/` or `data/mil-resnet18/`.
 
 ## 3. Python you need to read this code
 
@@ -457,6 +459,8 @@ RESIZE_WIDTH = 171
 CROP_SIZE = 112
 R3D_MEAN = (0.43216, 0.394666, 0.37645)
 R3D_STD = (0.22803, 0.22145, 0.216989)
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
 ```
 
 | Line | Code | What it does |
@@ -473,6 +477,8 @@ R3D_STD = (0.22803, 0.22145, 0.216989)
 | 13 | `CROP_SIZE = 112` | Then a 112 × 112 square is cut out. |
 | 14 | `R3D_MEAN = (0.43216, 0.394666, 0.37645)` | Average red, green and blue values of the data R3D-18 was trained on. |
 | 15 | `R3D_STD = (0.22803, 0.22145, 0.216989)` | Their standard deviations. Both must be copied exactly, or the model sees "strange colours". |
+| 16 | `IMAGENET_MEAN = (0.485, 0.456, 0.406)` | Mean red, green and blue values used by the pretrained ImageNet model. |
+| 17 | `IMAGENET_STD = (0.229, 0.224, 0.225)` | The matching ImageNet standard deviations for the three channels. |
 
 #### read_split
 
@@ -487,10 +493,10 @@ def read_split(split_csv):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 18 | `def read_split(split_csv):` | Takes the path of a CSV file. |
-| 19 | `"""Return the rows of a split file. Each row has a path, a label and a group."""` | Docstring. |
-| 20 | `with open(split_csv, newline="", encoding="utf-8-sig") as file:` | Opens the file. `newline=""` is what the `csv` module asks for; `utf-8-sig` ignores the invisible marker Excel adds at the start. |
-| 21 | `return list(csv.DictReader(file))` | Returns a list of dictionaries such as `{"path": ..., "label": "0", "group": ...}`. |
+| 20 | `def read_split(split_csv):` | Takes the path of a CSV file. |
+| 21 | `"""Return the rows of a split file. Each row has a path, a label and a group."""` | Docstring. |
+| 22 | `with open(split_csv, newline="", encoding="utf-8-sig") as file:` | Opens the file. `newline=""` is what the `csv` module asks for; `utf-8-sig` ignores the invisible marker Excel adds at the start. |
+| 23 | `return list(csv.DictReader(file))` | Returns a list of dictionaries such as `{"path": ..., "label": "0", "group": ...}`. |
 
 #### clip_windows
 
@@ -515,19 +521,19 @@ def clip_windows(video_path):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 24 | `def clip_windows(video_path):` | Takes one video's path. |
-| 25 | `"""Return the video's frame rate and its list of (start_frame, end_frame) windows."""` | Docstring. |
-| 26 | `capture = cv2.VideoCapture(str(video_path))` | Opens the video. |
-| 27 | `fps = capture.get(cv2.CAP_PROP_FPS)` | Frames per second (30 in this dataset). |
-| 28 | `frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))` | Total number of frames. |
-| 29 | `capture.release()` | Closes the video. |
-| 30 | `if fps <= 0 or frame_count <= 0:` | If either value is zero or less, the file could not be read... |
-| 31 | `raise ValueError(f"could not read video: {video_path}")` | ...so stop with a message. Without this, later lines would fail in a confusing way. |
-| 33 | `length = min(round(CLIP_SECONDS * fps), frame_count)` | Window length in frames (2 × 30 = 60). `min` handles videos shorter than 2 seconds. |
-| 34 | `starts = list(range(0, frame_count - length + 1, length))` | Start frames 0, 60, 120, ... as far as a full window still fits. |
-| 35 | `if starts[-1] + length < frame_count:` | If the last window stops before the end of the video... |
-| 36 | `starts.append(frame_count - length)  # one more window so the ending is not lost` | ...add one more window that ends exactly at the last frame. It overlaps the previous one. Without it, a theft in the last second could be missed. |
-| 37 | `return fps, [(start, start + length) for start in starts]` | Returns the frame rate and the list of `(start, end)` pairs. |
+| 26 | `def clip_windows(video_path):` | Takes one video's path. |
+| 27 | `"""Return the video's frame rate and its list of (start_frame, end_frame) windows."""` | Docstring. |
+| 28 | `capture = cv2.VideoCapture(str(video_path))` | Opens the video. |
+| 29 | `fps = capture.get(cv2.CAP_PROP_FPS)` | Frames per second (30 in this dataset). |
+| 30 | `frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))` | Total number of frames. |
+| 31 | `capture.release()` | Closes the video. |
+| 32 | `if fps <= 0 or frame_count <= 0:` | If either value is zero or less, the file could not be read... |
+| 33 | `raise ValueError(f"could not read video: {video_path}")` | ...so stop with a message. Without this, later lines would fail in a confusing way. |
+| 35 | `length = min(round(CLIP_SECONDS * fps), frame_count)` | Window length in frames (2 × 30 = 60). `min` handles videos shorter than 2 seconds. |
+| 36 | `starts = list(range(0, frame_count - length + 1, length))` | Start frames 0, 60, 120, ... as far as a full window still fits. |
+| 37 | `if starts[-1] + length < frame_count:` | If the last window stops before the end of the video... |
+| 38 | `starts.append(frame_count - length)  # one more window so the ending is not lost` | ...add one more window that ends exactly at the last frame. It overlaps the previous one. Without it, a theft in the last second could be missed. |
+| 39 | `return fps, [(start, start + length) for start in starts]` | Returns the frame rate and the list of `(start, end)` pairs. |
 
 #### read_frames
 
@@ -558,31 +564,31 @@ def read_frames(video_path, start, end):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 40 | `def read_frames(video_path, start, end):` | Takes the video path and the window. |
-| 41 | `"""Read 16 evenly spaced frames from [start, end) as RGB, shape (16, 128, 171, 3)."""` | Docstring giving the output shape: 16 frames, 128 high, 171 wide, 3 colours. |
-| 42 | `indices = np.linspace(start, end - 1, NUM_FRAMES).round().astype(int)` | 16 evenly spaced frame numbers from the first to the last frame of the window, rounded to whole numbers. In a window shorter than 16 frames some numbers repeat. |
-| 43 | `capture = cv2.VideoCapture(str(video_path))` | Opens the video. |
-| 44 | `capture.set(cv2.CAP_PROP_POS_FRAMES, start)` | Jumps to the window's first frame. |
-| 46 | `frames = []` | The frames we collect. |
-| 47 | `current = start - 1` | Number of the last frame read so far (none yet, so one before the start). |
-| 48 | `for index in indices:` | For each frame number we want... |
-| 49 | `while current < index:` | ...keep reading until we reach it. If the number repeats, this loop does nothing and the same frame is used again. |
-| 50 | `ok, frame = capture.read()` | Read one frame. |
-| 51 | `current += 1` | Remember which one it was. |
-| 52 | `if not ok:` | If reading failed... |
-| 53 | `capture.release()` | ...close the file... |
-| 54 | `raise ValueError(f"could not read frame {current} of {video_path}")` | ...and stop with a message. |
-| 55 | `resized = cv2.resize(frame, (RESIZE_WIDTH, RESIZE_HEIGHT))` | Shrink the frame to 171 × 128. Note that OpenCV wants `(width, height)`. |
-| 56 | `frames.append(cv2.cvtColor(resized, cv2.COLOR_BGR2RGB))` | OpenCV stores colours as Blue-Green-Red. The model was trained on Red-Green-Blue, so swap them, then keep the frame. |
-| 58 | `capture.release()` | Close the video. |
-| 59 | `return np.stack(frames)` | Stack the 16 frames into one array `(16, 128, 171, 3)`. |
+| 42 | `def read_frames(video_path, start, end):` | Takes the video path and the window. |
+| 43 | `"""Read 16 evenly spaced frames from [start, end) as RGB, shape (16, 128, 171, 3)."""` | Docstring giving the output shape: 16 frames, 128 high, 171 wide, 3 colours. |
+| 44 | `indices = np.linspace(start, end - 1, NUM_FRAMES).round().astype(int)` | 16 evenly spaced frame numbers from the first to the last frame of the window, rounded to whole numbers. In a window shorter than 16 frames some numbers repeat. |
+| 45 | `capture = cv2.VideoCapture(str(video_path))` | Opens the video. |
+| 46 | `capture.set(cv2.CAP_PROP_POS_FRAMES, start)` | Jumps to the window's first frame. |
+| 48 | `frames = []` | The frames we collect. |
+| 49 | `current = start - 1` | Number of the last frame read so far (none yet, so one before the start). |
+| 50 | `for index in indices:` | For each frame number we want... |
+| 51 | `while current < index:` | ...keep reading until we reach it. If the number repeats, this loop does nothing and the same frame is used again. |
+| 52 | `ok, frame = capture.read()` | Read one frame. |
+| 53 | `current += 1` | Remember which one it was. |
+| 54 | `if not ok:` | If reading failed... |
+| 55 | `capture.release()` | ...close the file... |
+| 56 | `raise ValueError(f"could not read frame {current} of {video_path}")` | ...and stop with a message. |
+| 57 | `resized = cv2.resize(frame, (RESIZE_WIDTH, RESIZE_HEIGHT))` | Shrink the frame to 171 × 128. Note that OpenCV wants `(width, height)`. |
+| 58 | `frames.append(cv2.cvtColor(resized, cv2.COLOR_BGR2RGB))` | OpenCV stores colours as Blue-Green-Red. The model was trained on Red-Green-Blue, so swap them, then keep the frame. |
+| 60 | `capture.release()` | Close the video. |
+| 61 | `return np.stack(frames)` | Stack the 16 frames into one array `(16, 128, 171, 3)`. |
 
 #### preprocess_clip
 
 Turns raw pixels into what the model expects.
 
 ```python
-def preprocess_clip(frames, training=False):
+def preprocess_clip(frames, training=False, model_name="r3d18"):
     """Crop, maybe flip, and normalize a clip. Returns shape (3, 16, 112, 112)."""
     max_top = RESIZE_HEIGHT - CROP_SIZE
     max_left = RESIZE_WIDTH - CROP_SIZE
@@ -597,47 +603,53 @@ def preprocess_clip(frames, training=False):
         frames = frames[:, :, ::-1]  # mirror left to right
 
     clip = torch.from_numpy(frames.copy()).permute(3, 0, 1, 2).float() / 255
-    mean = torch.tensor(R3D_MEAN).view(3, 1, 1, 1)
-    std = torch.tensor(R3D_STD).view(3, 1, 1, 1)
+    mean, std = (IMAGENET_MEAN, IMAGENET_STD) if model_name == "resnet18" else (R3D_MEAN, R3D_STD)
+    mean = torch.tensor(mean).view(3, 1, 1, 1)
+    std = torch.tensor(std).view(3, 1, 1, 1)
     return (clip - mean) / std
 ```
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 62 | `def preprocess_clip(frames, training=False):` | `training=True` adds random changes (*augmentation*). |
-| 63 | `"""Crop, maybe flip, and normalize a clip. Returns shape (3, 16, 112, 112)."""` | Docstring giving the output shape. |
-| 64 | `max_top = RESIZE_HEIGHT - CROP_SIZE` | Spare pixels vertically: 128 − 112 = 16. |
-| 65 | `max_left = RESIZE_WIDTH - CROP_SIZE` | Spare pixels horizontally: 171 − 112 = 59. |
-| 66 | `if training:` | During training... |
-| 67 | `top = torch.randint(max_top + 1, ()).item()` | ...pick a random top edge from 0 to 16. `.item()` turns a one-number tensor into a plain number. |
-| 68 | `left = torch.randint(max_left + 1, ()).item()` | ...and a random left edge from 0 to 59. |
-| 69 | `else:` | Otherwise (validation and test)... |
-| 70 | `top = max_top // 2` | ...use the middle, so results are the same every time. |
-| 71 | `left = max_left // 2` | Same for left. |
-| 72 | `frames = frames[:, top:top + CROP_SIZE, left:left + CROP_SIZE]` | Cut out the square. The first `:` keeps all 16 frames, so **every frame is cropped the same way**. |
-| 73 | `if training and torch.rand(()).item() < 0.5:` | During training, with 50 % probability... |
-| 74 | `frames = frames[:, :, ::-1]  # mirror left to right` | ...reverse the width axis, mirroring the whole clip. |
-| 76 | `clip = torch.from_numpy(frames.copy()).permute(3, 0, 1, 2).float() / 255` | `.copy()` makes a normal array (a mirrored view cannot go into PyTorch). `permute` reorders `(frames, height, width, colour)` to `(colour, frames, height, width)`. `.float() / 255` changes pixel values from 0–255 to 0–1. |
-| 77 | `mean = torch.tensor(R3D_MEAN).view(3, 1, 1, 1)` | The means as a tensor shaped `(3,1,1,1)`, so each applies to its own colour channel. |
-| 78 | `std = torch.tensor(R3D_STD).view(3, 1, 1, 1)` | The same for the standard deviations. |
-| 79 | `return (clip - mean) / std` | *Normalization*: subtract the mean, divide by the standard deviation. |
+| 64 | `def preprocess_clip(frames, training=False, model_name="r3d18"):` | `training=True` enables augmentation. `model_name` chooses the normalization. |
+| 65 | `"""Crop, maybe flip, and normalize a clip. Returns shape (3, 16, 112, 112)."""` | Docstring giving the output shape. |
+| 66 | `max_top = RESIZE_HEIGHT - CROP_SIZE` | Spare pixels vertically: 128 − 112 = 16. |
+| 67 | `max_left = RESIZE_WIDTH - CROP_SIZE` | Spare pixels horizontally: 171 − 112 = 59. |
+| 68 | `if training:` | During training... |
+| 69 | `top = torch.randint(max_top + 1, ()).item()` | ...pick a random top edge from 0 to 16. `.item()` turns a one-number tensor into a plain number. |
+| 70 | `left = torch.randint(max_left + 1, ()).item()` | ...and a random left edge from 0 to 59. |
+| 71 | `else:` | Otherwise (validation and test)... |
+| 72 | `top = max_top // 2` | ...use the middle, so results are the same every time. |
+| 73 | `left = max_left // 2` | Same for left. |
+| 74 | `frames = frames[:, top:top + CROP_SIZE, left:left + CROP_SIZE]` | Cut out the square. The first `:` keeps all 16 frames, so **every frame is cropped the same way**. |
+| 75 | `if training and torch.rand(()).item() < 0.5:` | During training, with 50 % probability... |
+| 76 | `frames = frames[:, :, ::-1]  # mirror left to right` | ...reverse the width axis, mirroring the whole clip. |
+| 78 | `clip = torch.from_numpy(frames.copy()).permute(3, 0, 1, 2).float() / 255` | `.copy()` makes a normal array (a mirrored view cannot go into PyTorch). `permute` reorders `(frames, height, width, colour)` to `(colour, frames, height, width)`. `.float() / 255` changes pixel values from 0–255 to 0–1. |
+| 79 | `mean, std = (IMAGENET_MEAN, IMAGENET_STD) if model_name == "resnet18" else (R3D_MEAN, R3D_STD)` | Use ImageNet statistics for ResNet-18 and Kinetics statistics for R3D-18. |
+| 80 | `mean = torch.tensor(mean).view(3, 1, 1, 1)` | Give the means shape `(3, 1, 1, 1)` so each applies to a whole color channel. |
+| 81 | `std = torch.tensor(std).view(3, 1, 1, 1)` | Give the standard deviations the same shape. |
+| 82 | `return (clip - mean) / std` | *Normalization*: subtract the mean, divide by the standard deviation. |
 
 ### 4.4 `src/model.py`
 
-The neural network. **R3D-18** is an 18-layer ResNet whose convolutions look across height, width *and time*, so it can notice movement. It was already trained to recognise actions in the Kinetics-400 video dataset; reusing that knowledge is *transfer learning*.
+**R3D-18** uses filters across height, width and time. Its Kinetics-400 weights were trained on videos. **ResNet-18** uses filters across height and width, and its ImageNet weights were trained on images. Each model makes 512 features for the last layer. The MIL code computes one feature row per clip.
 
 #### The whole file
 
 ```python
-"""R3D-18 with a new 2-class output layer. Input shape: (batch, 3, 16, 112, 112)."""
+"""Pretrained R3D-18 and ResNet-18 with a new 2-class head."""
 
 from torch import nn
+from torchvision.models import ResNet18_Weights, resnet18
 from torchvision.models.video import R3D_18_Weights, r3d_18
 
 
-def build_model():
-    """Load R3D-18 pretrained on Kinetics-400, freeze it, and add a new last layer."""
-    model = r3d_18(weights=R3D_18_Weights.KINETICS400_V1)
+def build_model(model_name="r3d18"):
+    """Load pretrained weights, freeze the encoder, and add a new head."""
+    if model_name == "resnet18":
+        model = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
+    else:
+        model = r3d_18(weights=R3D_18_Weights.KINETICS400_V1)
     for parameter in model.parameters():
         parameter.requires_grad = False
     model.fc = nn.Linear(model.fc.in_features, 2)  # new layers are trainable
@@ -646,22 +658,26 @@ def build_model():
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 1 | `"""R3D-18 with a new 2-class output layer. Input shape: (batch, 3, 16, 112, 112)."""` | Docstring, with the input shape. `batch` is the number of clips processed at once. |
+| 1 | `"""Pretrained R3D-18 and ResNet-18 with a new 2-class head."""` | Docstring naming the two models and their two-class head. |
 | 3 | `from torch import nn` | `nn` contains neural network building blocks. |
-| 4 | `from torchvision.models.video import R3D_18_Weights, r3d_18` | The R3D-18 network and the names of its pretrained weights. |
-| 7 | `def build_model():` | Defines the function. |
-| 8 | `"""Load R3D-18 pretrained on Kinetics-400, freeze it, and add a new last layer."""` | Docstring. |
-| 9 | `model = r3d_18(weights=R3D_18_Weights.KINETICS400_V1)` | Builds R3D-18 and loads the pretrained weights (downloaded the first time, then reused). |
-| 10 | `for parameter in model.parameters():` | A *parameter* is a number the network has learned. Loop over all of them. |
-| 11 | `parameter.requires_grad = False` | **Freezing**: no gradient is computed, so this number will not change. |
-| 12 | `model.fc = nn.Linear(model.fc.in_features, 2)  # new layers are trainable` | The last layer (`fc`) originally gave 400 scores. Replace it with one that gives 2: normal and shoplifting. `in_features` is 512. |
-| 13 | `return model` | Returns the model. |
+| 4 | `from torchvision.models import ResNet18_Weights, resnet18` | Import the 2D ResNet-18 and its pretrained weight names. |
+| 5 | `from torchvision.models.video import R3D_18_Weights, r3d_18` | The R3D-18 network and the names of its pretrained weights. |
+| 8 | `def build_model(model_name="r3d18"):` | Build the requested model. The default is R3D-18. |
+| 9 | `"""Load pretrained weights, freeze the encoder, and add a new head."""` | Docstring describing the three steps. |
+| 10 | `if model_name == "resnet18":` | Choose the frame-by-frame model for the 2D baseline. |
+| 11 | `model = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)` | Load ResNet-18 pretrained on ImageNet images. |
+| 12 | `else:` | The other model is the video encoder. |
+| 13 | `model = r3d_18(weights=R3D_18_Weights.KINETICS400_V1)` | Load R3D-18 pretrained on Kinetics-400 videos. |
+| 14 | `for parameter in model.parameters():` | A *parameter* is a number the network has learned. Loop over all of them. |
+| 15 | `parameter.requires_grad = False` | **Freezing**: no gradient is computed, so this number will not change. |
+| 16 | `model.fc = nn.Linear(model.fc.in_features, 2)  # new layers are trainable` | Replace the pretrained classifier with a new one that gives two scores, Normal and Shoplifting. Both encoders supply 512 inputs. |
+| 17 | `return model` | Returns the model. |
 
 ### 4.5 `src/mil.py`
 
 **Multiple Instance Learning (MIL).** We know that a video contains shoplifting, but not *when*. So a video is treated as a *bag* of clips: the bag has the label, and the video's score is the score of its most suspicious clip.
 
-Because R3D-18 is frozen, its output for a clip never changes. We compute those 512 numbers (*features*) once, save them, and train only the small last layer on them. This is why training takes seconds after the first run.
+Both encoders are frozen. With the same inputs, each returns the same 512 numbers (*features*) per clip. We save those numbers and train only the small last layer. The 2D model averages the frame features before scoring a clip.
 
 #### Imports and settings
 
@@ -716,13 +732,42 @@ class VideoBag:
 | 21 | `features: torch.Tensor` | A table `(number of clips, 512)`: one row of features per clip. |
 | 22 | `windows: list` | The `(start, end)` time in seconds of each clip, in the same order as the rows. |
 
+#### encode_batch
+
+R3D-18 encodes a clip in one pass. ResNet-18 encodes the same frames separately.
+Averaging the 512 features before a linear head gives the same score as averaging the frame scores.
+
+```python
+def encode_batch(model, clips, model_name):
+    """Return one feature row per clip, averaging frames for ResNet-18."""
+    if model_name == "r3d18":
+        return model(clips)
+    count, _, frames, _, _ = clips.shape
+    images = clips.transpose(1, 2).flatten(0, 1)
+    features = model(images)
+    return features.reshape(count, frames, -1).mean(dim=1)
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 25 | `def encode_batch(model, clips, model_name):` | Take an encoder, a batch of clips and the encoder name. |
+| 26 | `"""Return one feature row per clip, averaging frames for ResNet-18."""` | Docstring describing the two encoding paths. |
+| 27 | `if model_name == "r3d18":` | Choose the video encoder path for R3D-18. |
+| 28 | `return model(clips)` | Encode each full clip and return one feature row per clip. |
+| 29 | `count, _, frames, _, _ = clips.shape` | Get the number of clips and frames. `_` ignores dimensions we do not need. |
+| 30 | `images = clips.transpose(1, 2).flatten(0, 1)` | Move time next to the batch, then combine those axes into one batch of RGB images. |
+| 31 | `features = model(images)` | Run the 2D model on each image to get one feature row per frame. |
+| 32 | `return features.reshape(count, frames, -1).mean(dim=1)` | Group the rows by clip and average the frame features along axis 1. |
+
 #### load_bags: reuse saved work
 
 ```python
-def load_bags(data_root, split_csv, cache_file, device, seed, training=False):
-    """Run every video of a split through frozen R3D-18, or reuse the saved result."""
+def load_bags(data_root, split_csv, cache_file, device, seed, training=False, model_name="r3d18"):
+    """Encode the videos with the selected frozen model, or reuse their features."""
     # If any of these change, the saved features are out of date.
     key = {"split": Path(split_csv).read_text(), "seed": seed, "training": training}
+    if model_name == "resnet18":
+        key["model"] = model_name  # older keys belong to R3D-18
     if cache_file.is_file():
         saved = torch.load(cache_file, weights_only=True)
         if saved.get("key") == key:
@@ -732,31 +777,43 @@ def load_bags(data_root, split_csv, cache_file, device, seed, training=False):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 25 | `def load_bags(data_root, split_csv, cache_file, device, seed, training=False):` | `cache_file` is where features are saved; `training` turns augmentation on. |
-| 26 | `"""Run every video of a split through frozen R3D-18, or reuse the saved result."""` | Docstring. |
-| 27 | `# If any of these change, the saved features are out of date.` | Comment. |
-| 28 | `key = {"split": Path(split_csv).read_text(), "seed": seed, "training": training}` | A description of the inputs: the split file's text, the seed, and whether augmentation is on. |
-| 29 | `if cache_file.is_file():` | If features were saved before... |
-| 30 | `saved = torch.load(cache_file, weights_only=True)` | ...load them. `weights_only=True` refuses files that try to run code. |
-| 31 | `if saved.get("key") == key:` | If they were made from the same inputs (`.get` returns nothing instead of failing if there is no key)... |
-| 32 | `print(f"Using saved features from {cache_file}")` | ...say so... |
-| 33 | `return [VideoBag(**bag) for bag in saved["bags"]]` | ...and return them. `**bag` passes a dictionary's entries as named arguments. |
+| 35 | `def load_bags(data_root, split_csv, cache_file, device, seed, training=False, model_name="r3d18"):` | Load features for one split. The cache path and model name identify the encoder results. |
+| 36 | `"""Encode the videos with the selected frozen model, or reuse their features."""` | Docstring describing encoding and cache reuse. |
+| 37 | `# If any of these change, the saved features are out of date.` | Comment. |
+| 38 | `key = {"split": Path(split_csv).read_text(), "seed": seed, "training": training}` | A description of the inputs: the split file's text, the seed, and whether augmentation is on. |
+| 39 | `if model_name == "resnet18":` | Add the encoder name to the cache description for ResNet-18. |
+| 40 | `key["model"] = model_name  # older keys belong to R3D-18` | Keep the existing R3D-18 key format while making it impossible to reuse those features for ResNet-18. |
+| 41 | `if cache_file.is_file():` | If features were saved before... |
+| 42 | `saved = torch.load(cache_file, weights_only=True)` | ...load them. `weights_only=True` refuses files that try to run code. |
+| 43 | `if saved.get("key") == key:` | If they were made from the same inputs (`.get` returns nothing instead of failing if there is no key)... |
+| 44 | `print(f"Using saved features from {cache_file}")` | ...say so... |
+| 45 | `return [VideoBag(**bag) for bag in saved["bags"]]` | ...and return them. `**bag` passes a dictionary's entries as named arguments. |
 
 #### load_bags: prepare the network
 
 ```python
     torch.manual_seed(seed)
-    model = build_model()
+    if training and model_name == "resnet18":
+        build_model()  # advance the crop seed exactly as the R3D-18 run did
+        with torch.random.fork_rng(devices=[]):
+            model = build_model(model_name)
+    else:
+        model = build_model(model_name)
     model.fc = nn.Identity()  # output the 512 features instead of 2 class scores
     model.to(device).eval()
 ```
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 35 | `torch.manual_seed(seed)` | Fixes PyTorch's randomness, so the random crops are the same on every run. |
-| 36 | `model = build_model()` | Builds the frozen R3D-18. |
-| 37 | `model.fc = nn.Identity()  # output the 512 features instead of 2 class scores` | `Identity` outputs its input unchanged, so the model now returns the 512 features instead of class scores. |
-| 38 | `model.to(device).eval()` | Moves it to the CPU or GPU. `eval()` switches to evaluation mode, so the BatchNorm layers use their stored statistics and do not change. |
+| 47 | `torch.manual_seed(seed)` | Fixes PyTorch's randomness, so the random crops are the same on every run. |
+| 48 | `if training and model_name == "resnet18":` | Match the reference model’s random crop sequence when preparing augmented 2D clips. |
+| 49 | `build_model()  # advance the crop seed exactly as the R3D-18 run did` | Initialize R3D-18 and discard it. Initialization consumes the same random draws as the reference run. |
+| 50 | `with torch.random.fork_rng(devices=[]):` | Remember the CPU random generator state and restore it when leaving this block. |
+| 51 | `model = build_model(model_name)` | Build ResNet-18 inside the block so its initialization leaves the crop sequence intact. |
+| 52 | `else:` | For R3D-18 or center-cropped validation, build the selected network directly. |
+| 53 | `model = build_model(model_name)` | Load the encoder for the chosen model. |
+| 54 | `model.fc = nn.Identity()  # output the 512 features instead of 2 class scores` | `Identity` outputs its input unchanged, so the model now returns the 512 features instead of class scores. |
+| 55 | `model.to(device).eval()` | Moves it to the CPU or GPU. `eval()` switches to evaluation mode, so the BatchNorm layers use their stored statistics and do not change. |
 
 #### load_bags: encode every video
 
@@ -770,10 +827,12 @@ def load_bags(data_root, split_csv, cache_file, device, seed, training=False):
         video_path = Path(data_root) / row["path"]
         fps, windows = clip_windows(video_path)
         clips = torch.stack(
-            [preprocess_clip(read_frames(video_path, start, end), training) for start, end in windows]
+            [preprocess_clip(read_frames(video_path, start, end), training, model_name)
+             for start, end in windows]
         )
         with torch.no_grad():
-            features = [model(batch.to(device)).cpu() for batch in clips.split(CLIPS_PER_BATCH)]
+            features = [encode_batch(model, batch.to(device), model_name).cpu()
+                        for batch in clips.split(CLIPS_PER_BATCH)]
         bags.append({
             "path": row["path"],
             "label": int(row["label"]),
@@ -789,28 +848,30 @@ def load_bags(data_root, split_csv, cache_file, device, seed, training=False):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 40 | `# Skip one random number so training crops match the run in docs/mil_results.md.` | Comment explaining the next line. |
-| 41 | `torch.empty((), dtype=torch.int64).random_()` | Draws one random number and throws it away. An earlier version of this code drew one here, so keeping it gives the same random crops, and therefore the same results, as the recorded run. |
-| 43 | `rows = read_split(split_csv)` | The videos of this split. |
-| 44 | `bags = []` | The results. |
-| 45 | `for number, row in enumerate(rows, start=1):` | Loop over them, numbering from 1 for the progress message. |
-| 46 | `video_path = Path(data_root) / row["path"]` | Full path = data folder + path from the CSV. |
-| 47 | `fps, windows = clip_windows(video_path)` | Where its windows are. |
-| 48 | `clips = torch.stack(` | Starts stacking the clips into one tensor `(clips, 3, 16, 112, 112)`. |
-| 49 | `[preprocess_clip(read_frames(video_path, start, end), training) for start, end in windows]` | For each window: read the frames, then preprocess them. |
-| 50 | `)` | Ends the stack. |
-| 51 | `with torch.no_grad():` | We are not training this network, so do not record gradients (saves memory and time). |
-| 52 | `features = [model(batch.to(device)).cpu() for batch in clips.split(CLIPS_PER_BATCH)]` | Run the model on 4 clips at a time and bring each result back to the CPU. |
-| 53 | `bags.append({` | Starts adding this video's record. |
-| 54 | `"path": row["path"],` | Its path. |
-| 55 | `"label": int(row["label"]),` | Its label, turned from text into a number. |
-| 56 | `"features": torch.cat(features),` | Joins the batches into one `(clips, 512)` table. |
-| 57 | `"windows": [(start / fps, end / fps) for start, end in windows],` | Converts frame numbers to seconds by dividing by the frame rate. |
-| 58 | `})` | Ends the record. |
-| 59 | `print(f"Encoded video {number}/{len(rows)}: {row['path']}", flush=True)` | Progress message. `flush=True` shows it immediately. |
-| 61 | `cache_file.parent.mkdir(parents=True, exist_ok=True)` | Creates the output folder if needed. |
-| 62 | `torch.save({"key": key, "bags": bags}, cache_file)` | Saves the features together with the description of their inputs. |
-| 63 | `return [VideoBag(**bag) for bag in bags]` | Returns the bags as `VideoBag` objects. |
+| 57 | `# Skip one random number so training crops match the run in docs/mil_results.md.` | Comment explaining the next line. |
+| 58 | `torch.empty((), dtype=torch.int64).random_()` | Draws one random number and throws it away. An earlier version of this code drew one here, so keeping it gives the same random crops, and therefore the same results, as the recorded run. |
+| 60 | `rows = read_split(split_csv)` | The videos of this split. |
+| 61 | `bags = []` | The results. |
+| 62 | `for number, row in enumerate(rows, start=1):` | Loop over them, numbering from 1 for the progress message. |
+| 63 | `video_path = Path(data_root) / row["path"]` | Full path = data folder + path from the CSV. |
+| 64 | `fps, windows = clip_windows(video_path)` | Where its windows are. |
+| 65 | `clips = torch.stack(` | Starts stacking the clips into one tensor `(clips, 3, 16, 112, 112)`. |
+| 66 | `[preprocess_clip(read_frames(video_path, start, end), training, model_name)` | Decode and crop a window, then normalize with the selected model’s statistics. |
+| 67 | `for start, end in windows]` | Repeat this for every window of the same video. |
+| 68 | `)` | Ends the stack. |
+| 69 | `with torch.no_grad():` | We are not training this network, so do not record gradients (saves memory and time). |
+| 70 | `features = [encode_batch(model, batch.to(device), model_name).cpu()` | Send each batch to the encoder and move the output features back to the CPU. |
+| 71 | `for batch in clips.split(CLIPS_PER_BATCH)]` | Limit the number of clips passed to the encoder together. |
+| 72 | `bags.append({` | Starts adding this video's record. |
+| 73 | `"path": row["path"],` | Its path. |
+| 74 | `"label": int(row["label"]),` | Its label, turned from text into a number. |
+| 75 | `"features": torch.cat(features),` | Joins the batches into one `(clips, 512)` table. |
+| 76 | `"windows": [(start / fps, end / fps) for start, end in windows],` | Converts frame numbers to seconds by dividing by the frame rate. |
+| 77 | `})` | Ends the record. |
+| 78 | `print(f"Encoded video {number}/{len(rows)}: {row['path']}", flush=True)` | Progress message. `flush=True` shows it immediately. |
+| 80 | `cache_file.parent.mkdir(parents=True, exist_ok=True)` | Creates the output folder if needed. |
+| 81 | `torch.save({"key": key, "bags": bags}, cache_file)` | Saves the features together with the description of their inputs. |
+| 82 | `return [VideoBag(**bag) for bag in bags]` | Returns the bags as `VideoBag` objects. |
 
 #### Scoring
 
@@ -830,13 +891,13 @@ def bag_scores(head, bags):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 66 | `def clip_scores(head, features):` | `head` is the small trainable layer; `features` is `(clips, 512)`. |
-| 67 | `"""Score each clip: shoplifting output minus normal output."""` | Docstring. |
-| 68 | `outputs = head(features)` | Two numbers per clip: column 0 = normal, column 1 = shoplifting. |
-| 69 | `return outputs[:, 1] - outputs[:, 0]` | One number per clip. Above 0 means "more likely shoplifting". This is called the *log-odds*. |
-| 72 | `def bag_scores(head, bags):` | Takes a list of videos. |
-| 73 | `"""Score each video with the score of its most suspicious clip (max pooling)."""` | Docstring. |
-| 74 | `return torch.stack([clip_scores(head, bag.features).max() for bag in bags])` | For each video take the **maximum** clip score (max pooling), and stack them into one tensor with one score per video. |
+| 85 | `def clip_scores(head, features):` | `head` is the small trainable layer; `features` is `(clips, 512)`. |
+| 86 | `"""Score each clip: shoplifting output minus normal output."""` | Docstring. |
+| 87 | `outputs = head(features)` | Two numbers per clip: column 0 = normal, column 1 = shoplifting. |
+| 88 | `return outputs[:, 1] - outputs[:, 0]` | One number per clip. Above 0 means "more likely shoplifting". This is called the *log-odds*. |
+| 91 | `def bag_scores(head, bags):` | Takes a list of videos. |
+| 92 | `"""Score each video with the score of its most suspicious clip (max pooling)."""` | Docstring. |
+| 93 | `return torch.stack([clip_scores(head, bag.features).max() for bag in bags])` | For each video take the **maximum** clip score (max pooling), and stack them into one tensor with one score per video. |
 
 ### 4.6 `src/train.py`
 
@@ -845,7 +906,7 @@ Phase 4. Learns the last layer. Run with `python -m src.train`.
 #### Imports
 
 ```python
-"""Train the last layer on video labels, using frozen R3D-18 clip features."""
+"""Train the last layer on video labels, using frozen clip features."""
 
 import argparse
 import json
@@ -863,7 +924,7 @@ from .mil import bag_scores, load_bags
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 1 | `"""Train the last layer on video labels, using frozen R3D-18 clip features."""` | Docstring, also shown by `--help`. |
+| 1 | `"""Train the last layer on video labels, using frozen clip features."""` | Docstring describing training the head on frozen features from either encoder. |
 | 3 | `import argparse` | Command-line options. |
 | 4 | `import json` | Writes results as readable text. |
 | 5 | `import random` | Shuffling. |
@@ -1000,7 +1061,7 @@ def fit_head(train_bags, val_bags, args):
             epochs_without_improvement = 0
             torch.save(
                 {"head": head.state_dict(), "threshold": threshold,
-                 "settings": {"seed": args.seed}, "epoch": epoch},
+                 "settings": {"seed": args.seed, "model": args.model}, "epoch": epoch},
                 args.output / "best.pt",
             )
         else:
@@ -1033,7 +1094,7 @@ def fit_head(train_bags, val_bags, args):
 | 77 | `epochs_without_improvement = 0` | Reset the counter. |
 | 78 | `torch.save(` | Save a *checkpoint*, a file holding the trained model. |
 | 79 | `{"head": head.state_dict(), "threshold": threshold,` | The layer's weights (`state_dict`) and the chosen threshold. |
-| 80 | `"settings": {"seed": args.seed}, "epoch": epoch},` | The seed (needed to rebuild features later) and the epoch number. |
+| 80 | `"settings": {"seed": args.seed, "model": args.model}, "epoch": epoch},` | Save the seed, encoder name and epoch so evaluation can load the same kind of features. |
 | 81 | `args.output / "best.pt",` | The file name. |
 | 82 | `)` | Ends the save. |
 | 83 | `else:` | Not an improvement: |
@@ -1073,7 +1134,8 @@ def main():
     """Read the settings, get the features, and train."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("data"))
-    parser.add_argument("--output", type=Path, default=Path("data/mil-r3d18"))
+    parser.add_argument("--model", choices=("r3d18", "resnet18"), default="r3d18")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--batch-size", type=int, default=8, help="videos per training step")
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--patience", type=int, default=8)
@@ -1081,15 +1143,20 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     args = parser.parse_args()
+    args.output = args.output or Path(f"data/mil-{args.model}")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     train_csv = Path("splits/train.csv")
     val_csv = Path("splits/val.csv")
     check_no_leakage(train_csv, val_csv)
     train_bags = load_bags(
-        args.data_root, train_csv, args.output / "train-features.pt", device, args.seed, training=True
+        args.data_root, train_csv, args.output / "train-features.pt", device, args.seed,
+        training=True, model_name=args.model,
     )
-    val_bags = load_bags(args.data_root, val_csv, args.output / "val-features.pt", device, args.seed)
+    val_bags = load_bags(
+        args.data_root, val_csv, args.output / "val-features.pt", device, args.seed,
+        model_name=args.model,
+    )
     fit_head(train_bags, val_bags, args)
 
 
@@ -1103,25 +1170,31 @@ if __name__ == "__main__":
 | 99 | `"""Read the settings, get the features, and train."""` | Docstring. |
 | 100 | `parser = argparse.ArgumentParser(description=__doc__)` | Creates the option reader. |
 | 101 | `parser.add_argument("--data-root", type=Path, default=Path("data"))` | Where the videos are. |
-| 102 | `parser.add_argument("--output", type=Path, default=Path("data/mil-r3d18"))` | Where results are written. |
-| 103 | `parser.add_argument("--batch-size", type=int, default=8, help="videos per training step")` | Videos per training step. |
-| 104 | `parser.add_argument("--epochs", type=int, default=40)` | Maximum number of epochs. |
-| 105 | `parser.add_argument("--patience", type=int, default=8)` | How long to wait for an improvement. |
-| 106 | `parser.add_argument("--seed", type=int, default=42)` | Randomness seed. |
-| 107 | `parser.add_argument("--lr", type=float, default=1e-3)` | Learning rate (`1e-3` = 0.001). |
-| 108 | `parser.add_argument("--weight-decay", type=float, default=1e-4)` | Weight decay (0.0001). |
-| 109 | `args = parser.parse_args()` | Reads the options. |
-| 111 | `device = "cuda" if torch.cuda.is_available() else "cpu"` | Use a graphics card if there is one, otherwise the processor. |
-| 112 | `train_csv = Path("splits/train.csv")` | The fixed training list. |
-| 113 | `val_csv = Path("splits/val.csv")` | The fixed validation list. |
-| 114 | `check_no_leakage(train_csv, val_csv)` | Refuse to train if they overlap. |
-| 115 | `train_bags = load_bags(` | Get training features... |
-| 116 | `args.data_root, train_csv, args.output / "train-features.pt", device, args.seed, training=True` | ...saved in `train-features.pt`, **with** augmentation. |
-| 117 | `)` | Ends the call. |
-| 118 | `val_bags = load_bags(args.data_root, val_csv, args.output / "val-features.pt", device, args.seed)` | Get validation features, without augmentation. |
-| 119 | `fit_head(train_bags, val_bags, args)` | Train. |
-| 122 | `if __name__ == "__main__":` | True only when run directly. |
-| 123 | `main()` | Start. |
+| 102 | `parser.add_argument("--model", choices=("r3d18", "resnet18"), default="r3d18")` | Choose the encoder. R3D-18 remains the default. |
+| 103 | `parser.add_argument("--output", type=Path)` | Allow a custom output folder. |
+| 104 | `parser.add_argument("--batch-size", type=int, default=8, help="videos per training step")` | Videos per training step. |
+| 105 | `parser.add_argument("--epochs", type=int, default=40)` | Maximum number of epochs. |
+| 106 | `parser.add_argument("--patience", type=int, default=8)` | How long to wait for an improvement. |
+| 107 | `parser.add_argument("--seed", type=int, default=42)` | Randomness seed. |
+| 108 | `parser.add_argument("--lr", type=float, default=1e-3)` | Learning rate (`1e-3` = 0.001). |
+| 109 | `parser.add_argument("--weight-decay", type=float, default=1e-4)` | Weight decay (0.0001). |
+| 110 | `args = parser.parse_args()` | Reads the options. |
+| 111 | `args.output = args.output or Path(f"data/mil-{args.model}")` | Use the given folder or the default folder for this model. |
+| 113 | `device = "cuda" if torch.cuda.is_available() else "cpu"` | Use a graphics card if there is one, otherwise the processor. |
+| 114 | `train_csv = Path("splits/train.csv")` | The fixed training list. |
+| 115 | `val_csv = Path("splits/val.csv")` | The fixed validation list. |
+| 116 | `check_no_leakage(train_csv, val_csv)` | Refuse to train if they overlap. |
+| 117 | `train_bags = load_bags(` | Get training features... |
+| 118 | `args.data_root, train_csv, args.output / "train-features.pt", device, args.seed,` | Pass the training paths, device and seed to the feature loader. |
+| 119 | `training=True, model_name=args.model,` | Enable training crops and request features from the chosen encoder. |
+| 120 | `)` | Ends the call. |
+| 121 | `val_bags = load_bags(` | Load or compute validation features. |
+| 122 | `args.data_root, val_csv, args.output / "val-features.pt", device, args.seed,` | Use the validation paths and the same device and seed. |
+| 123 | `model_name=args.model,` | Use the chosen encoder. The default `training=False` keeps the crop centered. |
+| 124 | `)` | Finish the validation feature call. |
+| 125 | `fit_head(train_bags, val_bags, args)` | Train. |
+| 128 | `if __name__ == "__main__":` | True only when run directly. |
+| 129 | `main()` | Start. |
 
 ### 4.7 `src/evaluate.py`
 
@@ -1319,14 +1392,17 @@ def main():
     """Score the validation videos again with the saved model and threshold."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("data"))
-    parser.add_argument("--output", type=Path, default=Path("data/mil-r3d18"))
+    parser.add_argument("--model", choices=("r3d18", "resnet18"), default="r3d18")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    args.output = args.output or Path(f"data/mil-{args.model}")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     best = torch.load(args.output / "best.pt", weights_only=True)
     bags = load_bags(
         args.data_root, Path("splits/val.csv"), args.output / "val-features.pt",
         device, best["settings"]["seed"],
+        model_name=best["settings"].get("model", "r3d18"),
     )
     head = nn.Linear(bags[0].features.shape[1], 2)
     head.load_state_dict(best["head"])
@@ -1346,22 +1422,25 @@ if __name__ == "__main__":
 | 82 | `"""Score the validation videos again with the saved model and threshold."""` | Docstring. |
 | 83 | `parser = argparse.ArgumentParser(description=__doc__)` | Option reader. |
 | 84 | `parser.add_argument("--data-root", type=Path, default=Path("data"))` | Where the videos are. |
-| 85 | `parser.add_argument("--output", type=Path, default=Path("data/mil-r3d18"))` | Where training saved the model. |
-| 86 | `args = parser.parse_args()` | Reads the options. |
-| 88 | `device = "cuda" if torch.cuda.is_available() else "cpu"` | GPU if available. |
-| 89 | `best = torch.load(args.output / "best.pt", weights_only=True)` | Loads the saved best model. |
-| 90 | `bags = load_bags(` | Get validation features (reused if already saved). |
-| 91 | `args.data_root, Path("splits/val.csv"), args.output / "val-features.pt",` | The split file and the features file. |
-| 92 | `device, best["settings"]["seed"],` | The same seed as in training. |
-| 93 | `)` | Ends the call. |
-| 94 | `head = nn.Linear(bags[0].features.shape[1], 2)` | An empty layer of the right size. |
-| 95 | `head.load_state_dict(best["head"])` | Fill it with the trained weights. |
-| 96 | `predictions = predict_videos(head, bags)` | Predict. |
-| 97 | `metrics = video_metrics(predictions, best["threshold"])` | Metrics with the **saved** threshold. Nothing is tuned here. |
-| 98 | `write_results(args.output, predictions, metrics)` | Write the files. |
-| 99 | `print(json.dumps(metrics, indent=2))` | Print the metrics. |
-| 102 | `if __name__ == "__main__":` | True only when run directly. |
-| 103 | `main()` | Start. |
+| 85 | `parser.add_argument("--model", choices=("r3d18", "resnet18"), default="r3d18")` | Choose the encoder’s default output folder by name. |
+| 86 | `parser.add_argument("--output", type=Path)` | Allow a custom output folder containing a saved checkpoint. |
+| 87 | `args = parser.parse_args()` | Reads the options. |
+| 88 | `args.output = args.output or Path(f"data/mil-{args.model}")` | Choose the folder. Each model has its own default. |
+| 90 | `device = "cuda" if torch.cuda.is_available() else "cpu"` | GPU if available. |
+| 91 | `best = torch.load(args.output / "best.pt", weights_only=True)` | Loads the saved best model. |
+| 92 | `bags = load_bags(` | Get validation features (reused if already saved). |
+| 93 | `args.data_root, Path("splits/val.csv"), args.output / "val-features.pt",` | The split file and the features file. |
+| 94 | `device, best["settings"]["seed"],` | The same seed as in training. |
+| 95 | `model_name=best["settings"].get("model", "r3d18"),` | Use the model name saved with the head. Older checkpoints used R3D-18. |
+| 96 | `)` | Ends the call. |
+| 97 | `head = nn.Linear(bags[0].features.shape[1], 2)` | An empty layer of the right size. |
+| 98 | `head.load_state_dict(best["head"])` | Fill it with the trained weights. |
+| 99 | `predictions = predict_videos(head, bags)` | Predict. |
+| 100 | `metrics = video_metrics(predictions, best["threshold"])` | Metrics with the **saved** threshold. Nothing is tuned here. |
+| 101 | `write_results(args.output, predictions, metrics)` | Write the files. |
+| 102 | `print(json.dumps(metrics, indent=2))` | Print the metrics. |
+| 105 | `if __name__ == "__main__":` | True only when run directly. |
+| 106 | `main()` | Start. |
 
 ### 4.8 `tests/test_data.py`
 
@@ -1452,6 +1531,26 @@ def test_frames_become_a_normalized_rgb_tensor(video):
 | 36 | `pixel = (clip[:, 0, 56, 12] * torch.tensor(R3D_STD) + torch.tensor(R3D_MEAN)) * 255` | Takes one pixel of the first frame and reverses the normalization. |
 | 37 | `torch.testing.assert_close(pixel, torch.tensor([230.0, 80.0, 20.0]), rtol=0, atol=5)` | It should be red 230, green 80, blue 20, within 5 (video compression changes colours slightly). |
 
+#### ImageNet normalization
+
+Use the generated video to check the 2D model’s colors.
+
+```python
+def test_resnet_uses_imagenet_normalization(video):
+    clip = preprocess_clip(read_frames(video, 16, 32), model_name="resnet18")
+    pixel = clip[:, 0, 56, 12]
+    rgb = (pixel * torch.tensor([0.229, 0.224, 0.225]) + torch.tensor([0.485, 0.456, 0.406])) * 255
+    torch.testing.assert_close(rgb, torch.tensor([230.0, 80.0, 20.0]), rtol=0, atol=5)
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 40 | `def test_resnet_uses_imagenet_normalization(video):` | Check the 2D preprocessing on the generated video. |
+| 41 | `clip = preprocess_clip(read_frames(video, 16, 32), model_name="resnet18")` | Read the same frames, this time with the ResNet-18 settings. |
+| 42 | `pixel = clip[:, 0, 56, 12]` | Take the three channel values from one pixel in the first frame. |
+| 43 | `rgb = (pixel * torch.tensor([0.229, 0.224, 0.225]) + torch.tensor([0.485, 0.456, 0.406])) * 255` | Undo the ImageNet normalization and return to the 0–255 range. |
+| 44 | `torch.testing.assert_close(rgb, torch.tensor([230.0, 80.0, 20.0]), rtol=0, atol=5)` | Check the expected RGB values, allowing for small changes from video compression. |
+
 #### Short windows
 
 ```python
@@ -1465,12 +1564,12 @@ def test_short_window_repeats_frames_in_order(video):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 40 | `def test_short_window_repeats_frames_in_order(video):` | A window with only 2 frames. |
-| 41 | `frames = read_frames(video, 2, 4)` | Ask for its 16 frames. |
-| 42 | `assert frames.shape == (16, 128, 171, 3)` | Still 16 of them. |
-| 43 | `assert np.all(frames[:8] == frames[0])` | The first 8 are copies of the first frame. |
-| 44 | `assert np.all(frames[8:] == frames[-1])` | The last 8 are copies of the second. |
-| 45 | `assert frames[0, 64, 21, 1] < frames[-1, 64, 21, 1]` | Green increased, so time order is preserved. |
+| 47 | `def test_short_window_repeats_frames_in_order(video):` | A window with only 2 frames. |
+| 48 | `frames = read_frames(video, 2, 4)` | Ask for its 16 frames. |
+| 49 | `assert frames.shape == (16, 128, 171, 3)` | Still 16 of them. |
+| 50 | `assert np.all(frames[:8] == frames[0])` | The first 8 are copies of the first frame. |
+| 51 | `assert np.all(frames[8:] == frames[-1])` | The last 8 are copies of the second. |
+| 52 | `assert frames[0, 64, 21, 1] < frames[-1, 64, 21, 1]` | Green increased, so time order is preserved. |
 
 #### Augmentation
 
@@ -1496,21 +1595,21 @@ def test_training_uses_the_same_crop_and_flip_on_every_frame(monkeypatch):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 48 | `def test_training_uses_the_same_crop_and_flip_on_every_frame(monkeypatch):` | `monkeypatch` temporarily replaces functions during a test. |
-| 49 | `frame = np.zeros((128, 171, 3), dtype=np.uint8)` | A black image at the resized size. |
-| 50 | `frame[:, :, 0] = np.arange(171)` | Red channel = column number. |
-| 51 | `frame[:, :, 1] = np.arange(128)[:, None]` | Green channel = row number, so every pixel tells us where it came from. |
-| 52 | `frames = np.stack([frame] * 16)` | 16 identical frames. |
-| 54 | `# Replace the random functions so we know the crop position and that it flips.` | Comment. |
-| 55 | `choices = iter((torch.tensor(5), torch.tensor(7)))` | The "random" values to hand out: top 5, then left 7. |
-| 56 | `monkeypatch.setattr(torch, "randint", lambda *args: next(choices))` | `torch.randint` now returns those. |
-| 57 | `monkeypatch.setattr(torch, "rand", lambda *args: torch.tensor(0.25))` | `torch.rand` now returns 0.25, below 0.5, so the clip is flipped. |
-| 58 | `clip = preprocess_clip(frames, training=True)` | Run with augmentation on. |
-| 60 | `mean = torch.tensor(R3D_MEAN).view(3, 1, 1, 1)` | Means. |
-| 61 | `std = torch.tensor(R3D_STD).view(3, 1, 1, 1)` | Standard deviations. |
-| 62 | `pixels = ((clip * std + mean) * 255).round().permute(1, 2, 3, 0).numpy()` | Undo the normalization and reorder back to `(frames, height, width, colour)`. |
-| 63 | `expected = frame[5:117, 7:119][:, ::-1]` | What we should get: rows 5–116, columns 7–118, mirrored. |
-| 64 | `np.testing.assert_array_equal(pixels, np.stack([expected] * 16))` | All 16 frames must match exactly. |
+| 55 | `def test_training_uses_the_same_crop_and_flip_on_every_frame(monkeypatch):` | `monkeypatch` temporarily replaces functions during a test. |
+| 56 | `frame = np.zeros((128, 171, 3), dtype=np.uint8)` | A black image at the resized size. |
+| 57 | `frame[:, :, 0] = np.arange(171)` | Red channel = column number. |
+| 58 | `frame[:, :, 1] = np.arange(128)[:, None]` | Green channel = row number, so every pixel tells us where it came from. |
+| 59 | `frames = np.stack([frame] * 16)` | 16 identical frames. |
+| 61 | `# Replace the random functions so we know the crop position and that it flips.` | Comment. |
+| 62 | `choices = iter((torch.tensor(5), torch.tensor(7)))` | The "random" values to hand out: top 5, then left 7. |
+| 63 | `monkeypatch.setattr(torch, "randint", lambda *args: next(choices))` | `torch.randint` now returns those. |
+| 64 | `monkeypatch.setattr(torch, "rand", lambda *args: torch.tensor(0.25))` | `torch.rand` now returns 0.25, below 0.5, so the clip is flipped. |
+| 65 | `clip = preprocess_clip(frames, training=True)` | Run with augmentation on. |
+| 67 | `mean = torch.tensor(R3D_MEAN).view(3, 1, 1, 1)` | Means. |
+| 68 | `std = torch.tensor(R3D_STD).view(3, 1, 1, 1)` | Standard deviations. |
+| 69 | `pixels = ((clip * std + mean) * 255).round().permute(1, 2, 3, 0).numpy()` | Undo the normalization and reorder back to `(frames, height, width, colour)`. |
+| 70 | `expected = frame[5:117, 7:119][:, ::-1]` | What we should get: rows 5–116, columns 7–118, mirrored. |
+| 71 | `np.testing.assert_array_equal(pixels, np.stack([expected] * 16))` | All 16 frames must match exactly. |
 
 ### 4.9 `tests/test_mil.py`
 
@@ -1526,7 +1625,7 @@ import torch
 from torch import nn
 
 from src.evaluate import choose_threshold, predict_videos, video_metrics
-from src.mil import VideoBag, bag_scores
+from src.mil import VideoBag, bag_scores, encode_batch
 from src.train import check_no_leakage, train_epoch
 ```
 
@@ -1537,8 +1636,28 @@ from src.train import check_no_leakage, train_epoch
 | 4 | `import torch` | PyTorch. |
 | 5 | `from torch import nn` | Layers. |
 | 7 | `from src.evaluate import choose_threshold, predict_videos, video_metrics` | Functions from `evaluate.py`. |
-| 8 | `from src.mil import VideoBag, bag_scores` | Pooling from `mil.py`. |
+| 8 | `from src.mil import VideoBag, bag_scores, encode_batch` | Import the bag record, the pooling function and the clip encoder. |
 | 9 | `from src.train import check_no_leakage, train_epoch` | Functions from `train.py`. |
+
+#### Frame averaging
+
+Check the 2D pooling with small tensors.
+
+```python
+def test_resnet_averages_each_clips_frame_features():
+    clips = torch.arange(12.0).reshape(2, 3, 2, 1, 1)
+    model = nn.Flatten()
+    features = encode_batch(model, clips, "resnet18")
+    torch.testing.assert_close(features, torch.tensor([[0.5, 2.5, 4.5], [6.5, 8.5, 10.5]]))
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 12 | `def test_resnet_averages_each_clips_frame_features():` | Check that the 2D path averages frames separately for each clip. |
+| 13 | `clips = torch.arange(12.0).reshape(2, 3, 2, 1, 1)` | Make two tiny clips with three channels and two frames each. |
+| 14 | `model = nn.Flatten()` | Use a layer that exposes the channel values as features, with no pretrained weights. |
+| 15 | `features = encode_batch(model, clips, "resnet18")` | Run the frame-by-frame path on the two clips. |
+| 16 | `torch.testing.assert_close(features, torch.tensor([[0.5, 2.5, 4.5], [6.5, 8.5, 10.5]]))` | Check the expected mean values for both clips. |
 
 #### Max pooling and metrics
 
@@ -1562,20 +1681,20 @@ def test_each_video_gets_the_score_of_its_best_clip():
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 12 | `def test_each_video_gets_the_score_of_its_best_clip():` | One theft video and one normal video. |
-| 13 | `head = nn.Linear(1, 2, bias=False)` | A tiny layer: 1 input, 2 outputs, no bias. |
-| 14 | `with torch.no_grad():` | Editing weights by hand must not record gradients. |
-| 15 | `head.weight.copy_(torch.tensor([[0.0], [1.0]]))  # score = the feature itself` | Sets the weights so a clip's score equals its single feature. |
-| 16 | `bags = [` | Two bags. |
-| 17 | `VideoBag("theft", 1, torch.tensor([[-2.0], [3.0], [-1.0]]), [(0, 2), (2, 4), (3, 5)]),` | The theft video has one high clip (3.0) in the middle. |
-| 18 | `VideoBag("normal", 0, torch.tensor([[-3.0], [-2.0]]), [(0, 2), (2, 4)]),` | The normal video has only low clips. |
-| 19 | `]` | Ends the list. |
-| 20 | `torch.testing.assert_close(bag_scores(head, bags), torch.tensor([3.0, -2.0]))` | Each video's score must be its maximum: 3 and −2. |
-| 22 | `predictions = predict_videos(head, bags)` | Get predictions. |
-| 23 | `assert (predictions[0].start_seconds, predictions[0].end_seconds) == (2, 4)` | The reported window must be the one with the high score. |
-| 24 | `metrics = video_metrics(predictions, choose_threshold(predictions))` | Choose a threshold and compute metrics. |
-| 25 | `assert metrics["f1"] == metrics["roc_auc"] == 1.0` | The two videos are separated perfectly. |
-| 26 | `assert metrics["confusion_matrix"] == [[1, 0], [0, 1]]` | One true negative, one true positive, no mistakes. |
+| 19 | `def test_each_video_gets_the_score_of_its_best_clip():` | One theft video and one normal video. |
+| 20 | `head = nn.Linear(1, 2, bias=False)` | A tiny layer: 1 input, 2 outputs, no bias. |
+| 21 | `with torch.no_grad():` | Editing weights by hand must not record gradients. |
+| 22 | `head.weight.copy_(torch.tensor([[0.0], [1.0]]))  # score = the feature itself` | Sets the weights so a clip's score equals its single feature. |
+| 23 | `bags = [` | Two bags. |
+| 24 | `VideoBag("theft", 1, torch.tensor([[-2.0], [3.0], [-1.0]]), [(0, 2), (2, 4), (3, 5)]),` | The theft video has one high clip (3.0) in the middle. |
+| 25 | `VideoBag("normal", 0, torch.tensor([[-3.0], [-2.0]]), [(0, 2), (2, 4)]),` | The normal video has only low clips. |
+| 26 | `]` | Ends the list. |
+| 27 | `torch.testing.assert_close(bag_scores(head, bags), torch.tensor([3.0, -2.0]))` | Each video's score must be its maximum: 3 and −2. |
+| 29 | `predictions = predict_videos(head, bags)` | Get predictions. |
+| 30 | `assert (predictions[0].start_seconds, predictions[0].end_seconds) == (2, 4)` | The reported window must be the one with the high score. |
+| 31 | `metrics = video_metrics(predictions, choose_threshold(predictions))` | Choose a threshold and compute metrics. |
+| 32 | `assert metrics["f1"] == metrics["roc_auc"] == 1.0` | The two videos are separated perfectly. |
+| 33 | `assert metrics["confusion_matrix"] == [[1, 0], [0, 1]]` | One true negative, one true positive, no mistakes. |
 
 #### The model can learn
 
@@ -1600,19 +1719,19 @@ def test_model_can_overfit_eight_videos():
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 29 | `def test_model_can_overfit_eight_videos():` | If training cannot even memorise 8 easy examples, something is broken. |
-| 30 | `bags = [` | Starts a list. |
-| 31 | `VideoBag(str(i), i % 2, torch.tensor([[float(2 * (i % 2) - 1)]]), [(0, 2)])` | Video `i`: label alternates 0/1, and its feature is −1 for normal, +1 for theft. |
-| 32 | `for i in range(8)` | Make 8 of them. |
-| 33 | `]` | Ends the list. |
-| 34 | `head = nn.Linear(1, 2)` | A tiny layer. |
-| 35 | `with torch.no_grad():` | Without gradients... |
-| 36 | `head.weight.zero_()` | ...set the weights to zero... |
-| 37 | `head.bias.zero_()` | ...and the bias, so the start is always the same. |
-| 38 | `optimizer = torch.optim.AdamW(head.parameters(), lr=0.1, weight_decay=0)` | A large learning rate, no weight decay. |
-| 40 | `losses = [train_epoch(head, bags, optimizer, 4, epoch, 1.0) for epoch in range(1, 25)]` | Train 24 epochs and keep each loss. |
-| 41 | `assert losses[-1] < losses[0] / 10` | The loss must fall to less than a tenth. |
-| 42 | `assert video_metrics(predict_videos(head, bags), 0.5)["f1"] == 1.0` | And all 8 videos must be classified correctly. |
+| 36 | `def test_model_can_overfit_eight_videos():` | If training cannot even memorise 8 easy examples, something is broken. |
+| 37 | `bags = [` | Starts a list. |
+| 38 | `VideoBag(str(i), i % 2, torch.tensor([[float(2 * (i % 2) - 1)]]), [(0, 2)])` | Video `i`: label alternates 0/1, and its feature is −1 for normal, +1 for theft. |
+| 39 | `for i in range(8)` | Make 8 of them. |
+| 40 | `]` | Ends the list. |
+| 41 | `head = nn.Linear(1, 2)` | A tiny layer. |
+| 42 | `with torch.no_grad():` | Without gradients... |
+| 43 | `head.weight.zero_()` | ...set the weights to zero... |
+| 44 | `head.bias.zero_()` | ...and the bias, so the start is always the same. |
+| 45 | `optimizer = torch.optim.AdamW(head.parameters(), lr=0.1, weight_decay=0)` | A large learning rate, no weight decay. |
+| 47 | `losses = [train_epoch(head, bags, optimizer, 4, epoch, 1.0) for epoch in range(1, 25)]` | Train 24 epochs and keep each loss. |
+| 48 | `assert losses[-1] < losses[0] / 10` | The loss must fall to less than a tenth. |
+| 49 | `assert video_metrics(predict_videos(head, bags), 0.5)["f1"] == 1.0` | And all 8 videos must be classified correctly. |
 
 #### Leakage check
 
@@ -1628,13 +1747,13 @@ def test_shared_group_is_rejected(tmp_path):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 45 | `def test_shared_group_is_rejected(tmp_path):` | Two files sharing a group. |
-| 46 | `train = tmp_path / "train.csv"` | Path for a fake training list. |
-| 47 | `val = tmp_path / "val.csv"` | Path for a fake validation list. |
-| 48 | `train.write_text("path,label,group\na.mp4,1,shared\n")` | A video in group `shared`. |
-| 49 | `val.write_text("path,label,group\nb.mp4,1,shared\n")` | A different video in the same group. |
-| 50 | `with pytest.raises(ValueError, match="share a group"):` | The next line *must* raise this error, or the test fails. |
-| 51 | `check_no_leakage(train, val)` | Run the check. |
+| 52 | `def test_shared_group_is_rejected(tmp_path):` | Two files sharing a group. |
+| 53 | `train = tmp_path / "train.csv"` | Path for a fake training list. |
+| 54 | `val = tmp_path / "val.csv"` | Path for a fake validation list. |
+| 55 | `train.write_text("path,label,group\na.mp4,1,shared\n")` | A video in group `shared`. |
+| 56 | `val.write_text("path,label,group\nb.mp4,1,shared\n")` | A different video in the same group. |
+| 57 | `with pytest.raises(ValueError, match="share a group"):` | The next line *must* raise this error, or the test fails. |
+| 58 | `check_no_leakage(train, val)` | Run the check. |
 
 ### 4.10 `tests/test_make_splits.py`
 
@@ -2048,18 +2167,22 @@ print(f"Loss went from {losses[0]:.3f} to {losses[-1]:.3f}")
 
 ```python
 RUN_REAL_TRAINING = False
+MODEL = "r3d18"
 
 if RUN_REAL_TRAINING:
-    sys.argv = ["train", "--data-root", str(DATA_ROOT), "--output", "data/notebooks/mil-r3d18"]
+    output = f"data/notebooks/mil-{MODEL}"
+    sys.argv = ["train", "--data-root", str(DATA_ROOT), "--model", MODEL, "--output", output]
     train.main()
 ```
 
 | Line | Code | What it does |
 | ---: | --- | --- |
 | 1 | `RUN_REAL_TRAINING = False` | Switched off until you have the dataset. |
-| 3 | `if RUN_REAL_TRAINING:` | Runs only when switched on. |
-| 4 | `sys.argv = ["train", "--data-root", str(DATA_ROOT), "--output", "data/notebooks/mil-r3d18"]` | `sys.argv` holds the command-line options. Setting it here is like typing them in a terminal. Results go to their own folder, so they do not overwrite a run made from the terminal. |
-| 5 | `train.main()` | Run the normal training program. |
+| 2 | `MODEL = "r3d18"` | Choose the model. Use the same name in notebooks 06 and 07. |
+| 4 | `if RUN_REAL_TRAINING:` | Runs only when switched on. |
+| 5 | `output = f"data/notebooks/mil-{MODEL}"` | Set a separate notebook output folder for this model. |
+| 6 | `sys.argv = ["train", "--data-root", str(DATA_ROOT), "--model", MODEL, "--output", output]` | Pass the data path, model and output folder as command-line settings. |
+| 7 | `train.main()` | Run the normal training program. |
 
 ### 4.20 `notebooks/07_evaluate.ipynb`
 
@@ -2095,18 +2218,22 @@ print(json.dumps(evaluate.video_metrics(sample, threshold=0.5), indent=2))
 
 ```python
 EVALUATE_SAVED_RUN = False
+MODEL = "r3d18"
 
 if EVALUATE_SAVED_RUN:
-    sys.argv = ["evaluate", "--data-root", str(DATA_ROOT), "--output", "data/notebooks/mil-r3d18"]
+    output = f"data/notebooks/mil-{MODEL}"
+    sys.argv = ["evaluate", "--data-root", str(DATA_ROOT), "--model", MODEL, "--output", output]
     evaluate.main()
 ```
 
 | Line | Code | What it does |
 | ---: | --- | --- |
 | 1 | `EVALUATE_SAVED_RUN = False` | Switched off until notebook 06 has trained a model. |
-| 3 | `if EVALUATE_SAVED_RUN:` | Runs only when switched on. |
-| 4 | `sys.argv = ["evaluate", "--data-root", str(DATA_ROOT), "--output", "data/notebooks/mil-r3d18"]` | The options, pointing at the folder notebook 06 wrote. |
-| 5 | `evaluate.main()` | Run the normal evaluation program. |
+| 2 | `MODEL = "r3d18"` | Choose the model. Use the same name in notebooks 06 and 07. |
+| 4 | `if EVALUATE_SAVED_RUN:` | Runs only when switched on. |
+| 5 | `output = f"data/notebooks/mil-{MODEL}"` | Set a separate notebook output folder for this model. |
+| 6 | `sys.argv = ["evaluate", "--data-root", str(DATA_ROOT), "--model", MODEL, "--output", output]` | Pass the data path, model and output folder as command-line settings. |
+| 7 | `evaluate.main()` | Run the normal evaluation program. |
 
 ### 4.21 `notebooks/08_tests.ipynb`
 
@@ -2130,6 +2257,7 @@ print(result.stdout)
 ## 5. Concepts
 
 - **3D convolution:** a small filter slides over height, width and time, so it can respond to movement.
+- **2D convolution and frame averaging** use height and width inside each frame. Averaging the resulting features gives equal weight to the 16 frames. Their order does not affect that average.
 - **Residual block:** a block adds its input back to its output (a shortcut). This lets deep networks train. R3D-18 is built from these.
 - **Transfer learning:** start from weights learned on a bigger dataset (`model.py`).
 - **Freezing:** `requires_grad = False`. **BatchNorm** layers also keep running statistics that freezing does not protect; `eval()` in `mil.py` does.
@@ -2149,10 +2277,15 @@ print(result.stdout)
 | `could not read video` | check the dataset is extracted under `data/` |
 | `FileExistsError` in `make_splits` | expected: the splits are already saved |
 | results look stale after replacing videos | delete `train-features.pt` and `val-features.pt` |
+| the evaluation command cannot find `best.pt` | use the same `--model` and any custom `--output` you used for training |
 
 ## 7. Questions an examiner might ask
 
 **Why freeze R3D-18?** We have only 127 training videos. Training millions of weights on so few would overfit.
+
+**Why can we average 2D features before the head?** The head is linear with a bias. It makes the same score when you apply it after averaging the features as when you average the scores from each frame.
+
+**What does this comparison tell us?** The two frozen models use the same clips and MIL training. Their convolution dimensions, pretrained weights and normalization differ, so any performance gap measures the whole encoder setup.
 
 **Why max pooling?** A theft lasts a short moment. An average would let the many ordinary clips hide it.
 
