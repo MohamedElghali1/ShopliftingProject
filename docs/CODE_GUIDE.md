@@ -27,6 +27,10 @@ Set up the environment as described in the [README](../README.md), then, from th
 | --- | --- |
 | `python -m pytest` | runs the tests (no dataset needed) |
 | `python -m src.inspect_data --data-root data` | prints a report on the videos |
+| `python -m src.errors` | lists validation mistakes and draws charts |
+| `python -m src.gradcam <video>` | saves a heat-map picture |
+| `python -m src.demo <video>` | scores a video over time and marks a copy |
+| `python -m src.check_overlap` | finds footage shared between splits |
 | `python -m src.train` | builds features, then trains (the first run is the slow one) |
 | `python -m src.evaluate` | scores the validation videos with the saved model |
 | `python -m src.train --model resnet18` | encodes clips with 2D ResNet-18 and trains the same MIL head |
@@ -668,6 +672,7 @@ def video_clips(path, training=False, model_name="r3d18"):
 ```python
 """Pretrained R3D-18 and ResNet-18 with a new 2-class head."""
 
+import torch
 from torch import nn
 from torchvision.models import ResNet18_Weights, resnet18
 from torchvision.models.video import R3D_18_Weights, r3d_18
@@ -683,24 +688,43 @@ def build_model(model_name="r3d18"):
         parameter.requires_grad = False
     model.fc = nn.Linear(model.fc.in_features, 2)  # new layers are trainable
     return model
+
+
+def load_trained_model(checkpoint, device):
+    """Load a trained R3D-18 (Stage 1 or Stage 2) and its chosen threshold."""
+    state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    model = build_model()
+    model.fc.load_state_dict(state["head"])
+    if "layer4" in state:  # only Stage 2 checkpoints changed layer4
+        model.layer4.load_state_dict(state["layer4"])
+    return model.to(device).eval(), state["threshold"]
 ```
 
 | Line | Code | What it does |
 | ---: | --- | --- |
 | 1 | `"""Pretrained R3D-18 and ResNet-18 with a new 2-class head."""` | Docstring naming the two models and their two-class head. |
-| 3 | `from torch import nn` | `nn` contains neural network building blocks. |
-| 4 | `from torchvision.models import ResNet18_Weights, resnet18` | Import the 2D ResNet-18 and its pretrained weight names. |
-| 5 | `from torchvision.models.video import R3D_18_Weights, r3d_18` | The R3D-18 network and the names of its pretrained weights. |
-| 8 | `def build_model(model_name="r3d18"):` | Build the requested model. The default is R3D-18. |
-| 9 | `"""Load pretrained weights, freeze the encoder, and add a new head."""` | Docstring describing the three steps. |
-| 10 | `if model_name == "resnet18":` | Choose the frame-by-frame model for the 2D baseline. |
-| 11 | `model = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)` | Load ResNet-18 pretrained on ImageNet images. |
-| 12 | `else:` | The other model is the video encoder. |
-| 13 | `model = r3d_18(weights=R3D_18_Weights.KINETICS400_V1)` | Load R3D-18 pretrained on Kinetics-400 videos. |
-| 14 | `for parameter in model.parameters():` | A *parameter* is a number the network has learned. Loop over all of them. |
-| 15 | `parameter.requires_grad = False` | **Freezing**: no gradient is computed, so this number will not change. |
-| 16 | `model.fc = nn.Linear(model.fc.in_features, 2)  # new layers are trainable` | Replace the pretrained classifier with a new one that gives two scores, Normal and Shoplifting. Both encoders supply 512 inputs. |
-| 17 | `return model` | Returns the model. |
+| 3 | `import torch` | PyTorch, used here to open checkpoint files. |
+| 4 | `from torch import nn` | `nn` contains neural network building blocks. |
+| 5 | `from torchvision.models import ResNet18_Weights, resnet18` | Import the 2D ResNet-18 and its pretrained weight names. |
+| 6 | `from torchvision.models.video import R3D_18_Weights, r3d_18` | The R3D-18 network and the names of its pretrained weights. |
+| 9 | `def build_model(model_name="r3d18"):` | Build the requested model. The default is R3D-18. |
+| 10 | `"""Load pretrained weights, freeze the encoder, and add a new head."""` | Docstring describing the three steps. |
+| 11 | `if model_name == "resnet18":` | Choose the frame-by-frame model for the 2D baseline. |
+| 12 | `model = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)` | Load ResNet-18 pretrained on ImageNet images. |
+| 13 | `else:` | The other model is the video encoder. |
+| 14 | `model = r3d_18(weights=R3D_18_Weights.KINETICS400_V1)` | Load R3D-18 pretrained on Kinetics-400 videos. |
+| 15 | `for parameter in model.parameters():` | A *parameter* is a number the network has learned. Loop over all of them. |
+| 16 | `parameter.requires_grad = False` | **Freezing**: no gradient is computed, so this number will not change. |
+| 17 | `model.fc = nn.Linear(model.fc.in_features, 2)  # new layers are trainable` | Replace the pretrained classifier with a new one that gives two scores, Normal and Shoplifting. Both encoders supply 512 inputs. |
+| 18 | `return model` | Returns the model. |
+| 21 | `def load_trained_model(checkpoint, device):` | Build a model from a saved checkpoint. |
+| 22 | `"""Load a trained R3D-18 (Stage 1 or Stage 2) and its chosen threshold."""` | Docstring. |
+| 23 | `state = torch.load(checkpoint, map_location="cpu", weights_only=True)` | Read the saved weights safely onto the CPU. |
+| 24 | `model = build_model()` | Start from the pretrained, frozen R3D-18. |
+| 25 | `model.fc.load_state_dict(state["head"])` | Put back the trained last layer. |
+| 26 | `if "layer4" in state:  # only Stage 2 checkpoints changed layer4` | Is this a fine-tuned checkpoint? |
+| 27 | `model.layer4.load_state_dict(state["layer4"])` | Put back the fine-tuned `layer4`. |
+| 28 | `return model.to(device).eval(), state["threshold"]` | Return the model ready for scoring, and its threshold. |
 
 ### 4.5 `src/mil.py`
 
@@ -2790,6 +2814,858 @@ if RUN_STAGE2:
 | 18 | `sys.argv.append("--resume")` | Add the `--resume` option to these arguments. |
 | 19 | `main()` | Run the project’s normal Stage 2 training code. |
 
+### 4.24 `src/errors.py`
+
+Phase 7: lists the validation mistakes and draws the charts.
+
+```python
+"""Show which validation videos the model got wrong, with figures."""
+
+import argparse
+import csv
+import json
+from pathlib import Path
+
+import cv2
+import matplotlib
+
+matplotlib.use("Agg")  # draw into files, without opening a window
+import matplotlib.pyplot as plt
+import numpy as np
+
+from .data import read_frames
+
+
+def read_results(results):
+    """Read the rows and metrics saved by training or evaluation."""
+    with open(results / "validation_windows.csv", newline="", encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    metrics = json.loads((results / "validation_metrics.json").read_text())
+    return rows, metrics
+
+
+def find_errors(rows):
+    """Split the wrong rows into false alarms and missed thefts."""
+    false_alarms = [r for r in rows if r["label"] == "0" and r["predicted_label"] == "1"]
+    missed = [r for r in rows if r["label"] == "1" and r["predicted_label"] == "0"]
+    return false_alarms, missed
+
+
+def plot_scores(rows, threshold, path):
+    """Draw every video's probability, split by its true label."""
+    plt.figure(figsize=(7, 3))
+    for label, name in (("0", "Normal"), ("1", "Shoplifting")):
+        values = [float(r["probability"]) for r in rows if r["label"] == label]
+        plt.scatter(values, [name] * len(values), alpha=0.7)
+    plt.axvline(threshold, color="black", linestyle="--", label=f"threshold {threshold:.3f}")
+    plt.xlabel("predicted probability of shoplifting")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(path, dpi=150)
+    plt.close()
+
+
+def plot_confusion(matrix, path):
+    """Draw the 2 x 2 table of true labels against predicted labels."""
+    names = ["Normal", "Shoplifting"]
+    plt.figure(figsize=(4, 3.5))
+    plt.imshow(matrix, cmap="Blues", vmin=0)
+    for row in range(2):
+        for column in range(2):
+            color = "white" if matrix[row][column] > np.max(matrix) / 2 else "black"
+            plt.text(column, row, matrix[row][column], ha="center", va="center", color=color)
+    plt.xticks([0, 1], names)
+    plt.yticks([0, 1], names)
+    plt.xlabel("predicted")
+    plt.ylabel("true")
+    plt.tight_layout()
+    plt.savefig(path, dpi=150)
+    plt.close()
+
+
+def save_frames(row, data_root, path):
+    """Save eight frames from the window that decided this video's score."""
+    video = data_root / row["path"]
+    capture = cv2.VideoCapture(str(video))
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    capture.release()
+    start = round(float(row["start_seconds"]) * fps)
+    end = round(float(row["end_seconds"]) * fps)
+    frames = read_frames(video, start, end)[::2]  # every second frame of the 16
+    sheet = np.vstack([np.hstack(frames[:4]), np.hstack(frames[4:])])
+    cv2.imwrite(str(path), cv2.cvtColor(sheet, cv2.COLOR_RGB2BGR))
+
+
+def main():
+    """Print the mistakes and save the figures."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--results", type=Path, default=Path("data/mil-r3d18"))
+    parser.add_argument("--data-root", type=Path, default=Path("data"))
+    parser.add_argument("--output", type=Path, default=Path("data/figures"))
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+
+    rows, metrics = read_results(args.results)
+    plot_scores(rows, metrics["threshold"], args.output / "scores.png")
+    plot_confusion(metrics["confusion_matrix"], args.output / "confusion.png")
+
+    for name, errors in zip(("false_alarm", "missed"), find_errors(rows)):
+        print(f"{name}: {len(errors)}")
+        for number, row in enumerate(errors, start=1):
+            print(f"  {number}. {row['path']}  probability={float(row['probability']):.4f}  "
+                  f"window={float(row['start_seconds']):.1f}-{float(row['end_seconds']):.1f} s")
+            save_frames(row, args.data_root, args.output / f"{name}_{number}.png")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `"""Show which validation videos the model got wrong, with figures."""` | Docstring saying what the script does. |
+| 3 | `import argparse` | Read the command-line options. |
+| 4 | `import csv` | Read the saved CSV file. |
+| 5 | `import json` | Read the saved JSON metrics. |
+| 6 | `from pathlib import Path` | Import paths. |
+| 8 | `import cv2` | OpenCV reads videos and writes pictures. |
+| 9 | `import matplotlib` | The charting library. |
+| 11 | `matplotlib.use("Agg")  # draw into files, without opening a window` | Draw to files only, so no window is needed. |
+| 12 | `import matplotlib.pyplot as plt` | The plotting functions, imported after the drawing mode is chosen. |
+| 13 | `import numpy as np` | NumPy joins frames into one picture. |
+| 15 | `from .data import read_frames` | The project's function that reads 16 frames from a window. |
+| 18 | `def read_results(results):` | Define the reader for a results folder. |
+| 19 | `"""Read the rows and metrics saved by training or evaluation."""` | Docstring. |
+| 20 | `with open(results / "validation_windows.csv", newline="", encoding="utf-8") as file:` | Open the one-row-per-video table. |
+| 21 | `rows = list(csv.DictReader(file))` | Turn each row into a dictionary. |
+| 22 | `metrics = json.loads((results / "validation_metrics.json").read_text())` | Parse the metrics, including the threshold. |
+| 23 | `return rows, metrics` | Give both back. |
+| 26 | `def find_errors(rows):` | Define the function that picks out mistakes. |
+| 27 | `"""Split the wrong rows into false alarms and missed thefts."""` | Docstring. |
+| 28 | `false_alarms = [r for r in rows if r["label"] == "0" and r["predicted_label"] == "1"]` | A false alarm: a Normal video that was flagged. |
+| 29 | `missed = [r for r in rows if r["label"] == "1" and r["predicted_label"] == "0"]` | A miss: a Shoplifting video that was not flagged. |
+| 30 | `return false_alarms, missed` | Return the two lists. |
+| 33 | `def plot_scores(rows, threshold, path):` | Define the score chart. |
+| 34 | `"""Draw every video's probability, split by its true label."""` | Docstring. |
+| 35 | `plt.figure(figsize=(7, 3))` | Start a wide, short figure. |
+| 36 | `for label, name in (("0", "Normal"), ("1", "Shoplifting")):` | Do the same for each true label, with a readable name. |
+| 37 | `values = [float(r["probability"]) for r in rows if r["label"] == label]` | Collect the probabilities of videos with that label. |
+| 38 | `plt.scatter(values, [name] * len(values), alpha=0.7)` | Draw them as dots on one horizontal row. |
+| 39 | `plt.axvline(threshold, color="black", linestyle="--", label=f"threshold {threshold:.3f}")` | Draw the threshold as a dashed vertical line. |
+| 40 | `plt.xlabel("predicted probability of shoplifting")` | Label the horizontal axis. |
+| 41 | `plt.legend()` | Show the legend. |
+| 42 | `plt.tight_layout()` | Fit everything inside the picture. |
+| 43 | `plt.savefig(path, dpi=150)` | Save the picture. |
+| 44 | `plt.close()` | Close the figure to free memory. |
+| 47 | `def plot_confusion(matrix, path):` | Define the confusion-matrix chart. |
+| 48 | `"""Draw the 2 x 2 table of true labels against predicted labels."""` | Docstring. |
+| 49 | `names = ["Normal", "Shoplifting"]` | Class names in label order. |
+| 50 | `plt.figure(figsize=(4, 3.5))` | Start a small figure. |
+| 51 | `plt.imshow(matrix, cmap="Blues", vmin=0)` | Colour each cell by its count. |
+| 52 | `for row in range(2):` | Go through both true labels. |
+| 53 | `for column in range(2):` | Go through both predicted labels. |
+| 54 | `color = "white" if matrix[row][column] > np.max(matrix) / 2 else "black"` | Use white text on dark cells and black on light ones. |
+| 55 | `plt.text(column, row, matrix[row][column], ha="center", va="center", color=color)` | Write the count in the middle of the cell. |
+| 56 | `plt.xticks([0, 1], names)` | Name the columns. |
+| 57 | `plt.yticks([0, 1], names)` | Name the rows. |
+| 58 | `plt.xlabel("predicted")` | Say that columns are predictions. |
+| 59 | `plt.ylabel("true")` | Say that rows are true labels. |
+| 60 | `plt.tight_layout()` | Fit everything inside the picture. |
+| 61 | `plt.savefig(path, dpi=150)` | Save the picture. |
+| 62 | `plt.close()` | Close the figure. |
+| 65 | `def save_frames(row, data_root, path):` | Define the function that saves the frames behind one mistake. |
+| 66 | `"""Save eight frames from the window that decided this video's score."""` | Docstring. |
+| 67 | `video = data_root / row["path"]` | Full path of the video. |
+| 68 | `capture = cv2.VideoCapture(str(video))` | Open it to ask for its frame rate. |
+| 69 | `fps = capture.get(cv2.CAP_PROP_FPS)` | Frames per second. |
+| 70 | `capture.release()` | Close it. |
+| 71 | `start = round(float(row["start_seconds"]) * fps)` | Turn the window's start from seconds into a frame number. |
+| 72 | `end = round(float(row["end_seconds"]) * fps)` | Do the same for the end. |
+| 73 | `frames = read_frames(video, start, end)[::2]  # every second frame of the 16` | Read the 16 frames and keep every second one. |
+| 74 | `sheet = np.vstack([np.hstack(frames[:4]), np.hstack(frames[4:])])` | Put four frames side by side, twice, and stack the two rows. |
+| 75 | `cv2.imwrite(str(path), cv2.cvtColor(sheet, cv2.COLOR_RGB2BGR))` | Save it, converting RGB back to OpenCV's BGR order. |
+| 78 | `def main():` | Define the program's main function. |
+| 79 | `"""Print the mistakes and save the figures."""` | Docstring. |
+| 80 | `parser = argparse.ArgumentParser(description=__doc__)` | Set up option reading. |
+| 81 | `parser.add_argument("--results", type=Path, default=Path("data/mil-r3d18"))` | Which results folder to study. |
+| 82 | `parser.add_argument("--data-root", type=Path, default=Path("data"))` | Where the videos are. |
+| 83 | `parser.add_argument("--output", type=Path, default=Path("data/figures"))` | Where to put the pictures. `data/` is never committed, because frames show people. |
+| 84 | `args = parser.parse_args()` | Read the options. |
+| 85 | `args.output.mkdir(parents=True, exist_ok=True)` | Create the output folder. |
+| 87 | `rows, metrics = read_results(args.results)` | Load the rows and metrics. |
+| 88 | `plot_scores(rows, metrics["threshold"], args.output / "scores.png")` | Save the score chart. |
+| 89 | `plot_confusion(metrics["confusion_matrix"], args.output / "confusion.png")` | Save the confusion matrix chart. |
+| 91 | `for name, errors in zip(("false_alarm", "missed"), find_errors(rows)):` | Handle false alarms first, then misses. |
+| 92 | `print(f"{name}: {len(errors)}")` | Print how many there are. |
+| 93 | `for number, row in enumerate(errors, start=1):` | Number each mistake from 1. |
+| 94 | `print(f"  {number}. {row['path']}  probability={float(row['probability']):.4f}  "` | Print the video and its probability. |
+| 95 | `f"window={float(row['start_seconds']):.1f}-{float(row['end_seconds']):.1f} s")` | Print the time window that decided the score (second half of the same print). |
+| 96 | `save_frames(row, args.data_root, args.output / f"{name}_{number}.png")` | Save that window's frames. |
+| 99 | `if __name__ == "__main__":` | Run `main` only when this file is run as a program. |
+| 100 | `main()` | Start it. |
+
+### 4.25 `src/gradcam.py`
+
+Phase 7: Grad-CAM, a heat map of what pushed a clip toward shoplifting.
+
+```python
+"""Grad-CAM: show which parts of a clip pushed the score toward shoplifting."""
+
+import argparse
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+from torch.nn import functional as F
+
+from .data import CROP_SIZE, RESIZE_HEIGHT, RESIZE_WIDTH, clip_windows, preprocess_clip, read_frames
+from .model import load_trained_model
+
+
+def grad_cam(model, clip):
+    """Return a heat map (frames, height, width) with values from 0 to 1."""
+    saved = []
+    hook = model.layer4.register_forward_hook(lambda module, inputs, output: saved.append(output))
+    batch = clip.unsqueeze(0).requires_grad_(True)  # the frozen layers need a gradient path
+    outputs = model(batch)
+    hook.remove()
+    features = saved[0]  # (1, channels, time, height, width)
+    gradients = torch.autograd.grad(outputs[0, 1] - outputs[0, 0], features)[0]
+    weights = gradients.mean(dim=(2, 3, 4), keepdim=True)  # how much each channel matters
+    heat = F.relu((weights * features).sum(dim=1, keepdim=True))
+    heat = F.interpolate(heat, size=clip.shape[1:], mode="trilinear", align_corners=False)
+    heat = heat[0, 0].detach().cpu()
+    return heat / heat.max() if heat.max() > 0 else heat
+
+
+def overlay(frames, heat):
+    """Put eight frames on the top row and the same frames with heat below."""
+    top = (RESIZE_HEIGHT - CROP_SIZE) // 2
+    left = (RESIZE_WIDTH - CROP_SIZE) // 2
+    frames = frames[:, top:top + CROP_SIZE, left:left + CROP_SIZE]  # what the model saw
+    plain, colored = [], []
+    for index in range(0, len(frames), 2):
+        image = cv2.cvtColor(frames[index], cv2.COLOR_RGB2BGR)
+        colors = cv2.applyColorMap(np.uint8(255 * heat[index].numpy()), cv2.COLORMAP_JET)
+        plain.append(image)
+        colored.append(cv2.addWeighted(image, 0.6, colors, 0.4, 0))
+    return np.vstack([np.hstack(plain), np.hstack(colored)])
+
+
+def best_window(model, path, device):
+    """Return the frames, input and probability of the most suspicious window."""
+    fps, windows = clip_windows(path)
+    best = None
+    for start, end in windows:
+        frames = read_frames(path, start, end)
+        clip = preprocess_clip(frames).to(device)
+        with torch.no_grad():
+            outputs = model(clip.unsqueeze(0))
+        probability = (outputs[0, 1] - outputs[0, 0]).sigmoid().item()
+        if best is None or probability > best[2]:
+            best = frames, clip, probability, start / fps, end / fps
+    return best
+
+
+def main():
+    """Save one Grad-CAM picture for each video given."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("videos", type=Path, nargs="+")
+    parser.add_argument("--checkpoint", type=Path, default=Path("data/mil-r3d18/best.pt"))
+    parser.add_argument("--output", type=Path, default=Path("data/figures"))
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model, _ = load_trained_model(args.checkpoint, device)
+    for video in args.videos:
+        frames, clip, probability, start, end = best_window(model, video, device)
+        path = args.output / f"gradcam_{video.stem}.png"
+        cv2.imwrite(str(path), overlay(frames, grad_cam(model, clip)))
+        print(f"{video.name}: probability={probability:.4f} at {start:.1f}-{end:.1f} s -> {path}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `"""Grad-CAM: show which parts of a clip pushed the score toward shoplifting."""` | Docstring. |
+| 3 | `import argparse` | Read command-line options. |
+| 4 | `from pathlib import Path` | Import paths. |
+| 6 | `import cv2` | OpenCV colours and saves pictures. |
+| 7 | `import numpy as np` | Array functions. |
+| 8 | `import torch` | PyTorch. |
+| 9 | `from torch.nn import functional as F` | `F` holds functions such as ReLU and resizing. |
+| 11 | `from .data import CROP_SIZE, RESIZE_HEIGHT, RESIZE_WIDTH, clip_windows, preprocess_clip, read_frames` | Sizes and video-reading functions from `data.py`. |
+| 12 | `from .model import load_trained_model` | The loader for a trained checkpoint. |
+| 15 | `def grad_cam(model, clip):` | Define Grad-CAM for one clip of shape `(3, 16, 112, 112)`. |
+| 16 | `"""Return a heat map (frames, height, width) with values from 0 to 1."""` | Docstring. |
+| 17 | `saved = []` | A list that will receive the output of `layer4`. |
+| 18 | `hook = model.layer4.register_forward_hook(lambda module, inputs, output: saved.append(output))` | A *hook* is a function PyTorch calls after `layer4` runs. It stores that output. |
+| 19 | `batch = clip.unsqueeze(0).requires_grad_(True)  # the frozen layers need a gradient path` | Add the batch dimension and ask for gradients, which the frozen layers would otherwise not track. |
+| 20 | `outputs = model(batch)` | Run the model once. |
+| 21 | `hook.remove()` | Remove the hook. |
+| 22 | `features = saved[0]  # (1, channels, time, height, width)` | `layer4` features: 512 channels over 2 time steps of 7 x 7. |
+| 23 | `gradients = torch.autograd.grad(outputs[0, 1] - outputs[0, 0], features)[0]` | How much would each feature change the score (shoplifting minus normal)? |
+| 24 | `weights = gradients.mean(dim=(2, 3, 4), keepdim=True)  # how much each channel matters` | Average each channel's gradient: one importance weight per channel. |
+| 25 | `heat = F.relu((weights * features).sum(dim=1, keepdim=True))` | Weighted sum of the channels. ReLU keeps only what pushes toward shoplifting. |
+| 26 | `heat = F.interpolate(heat, size=clip.shape[1:], mode="trilinear", align_corners=False)` | Stretch the small map up to 16 frames of 112 x 112. It only has 2 real time steps. |
+| 27 | `heat = heat[0, 0].detach().cpu()` | Drop the two size-1 dimensions and move to the CPU. |
+| 28 | `return heat / heat.max() if heat.max() > 0 else heat` | Scale to 0-1, unless the map is all zeros. |
+| 31 | `def overlay(frames, heat):` | Define the picture builder. |
+| 32 | `"""Put eight frames on the top row and the same frames with heat below."""` | Docstring. |
+| 33 | `top = (RESIZE_HEIGHT - CROP_SIZE) // 2` | Vertical start of the centre crop. |
+| 34 | `left = (RESIZE_WIDTH - CROP_SIZE) // 2` | Horizontal start of the centre crop. |
+| 35 | `frames = frames[:, top:top + CROP_SIZE, left:left + CROP_SIZE]  # what the model saw` | Cut out the same area the model saw. |
+| 36 | `plain, colored = [], []` | One list per row of the picture. |
+| 37 | `for index in range(0, len(frames), 2):` | Take every second frame. |
+| 38 | `image = cv2.cvtColor(frames[index], cv2.COLOR_RGB2BGR)` | Convert to OpenCV's colour order. |
+| 39 | `colors = cv2.applyColorMap(np.uint8(255 * heat[index].numpy()), cv2.COLORMAP_JET)` | Turn the heat values into colours, red for high. |
+| 40 | `plain.append(image)` | Keep the original for the top row. |
+| 41 | `colored.append(cv2.addWeighted(image, 0.6, colors, 0.4, 0))` | Blend 60% picture with 40% colour for the bottom row. |
+| 42 | `return np.vstack([np.hstack(plain), np.hstack(colored)])` | Join each row, then stack them. |
+| 45 | `def best_window(model, path, device):` | Define the search for the window that decides the video's score. |
+| 46 | `"""Return the frames, input and probability of the most suspicious window."""` | Docstring. |
+| 47 | `fps, windows = clip_windows(path)` | Frame rate and the same windows used in training and evaluation. |
+| 48 | `best = None` | Nothing found yet. |
+| 49 | `for start, end in windows:` | Try each window. |
+| 50 | `frames = read_frames(path, start, end)` | Read its 16 frames. |
+| 51 | `clip = preprocess_clip(frames).to(device)` | Preprocess without random changes. |
+| 52 | `with torch.no_grad():` | No gradients are needed while searching. |
+| 53 | `outputs = model(clip.unsqueeze(0))` | Get the two output scores. |
+| 54 | `probability = (outputs[0, 1] - outputs[0, 0]).sigmoid().item()` | Turn their difference into a probability. |
+| 55 | `if best is None or probability > best[2]:` | Is this the highest so far? |
+| 56 | `best = frames, clip, probability, start / fps, end / fps` | Remember it with its times in seconds. |
+| 57 | `return best` | Return the winner. |
+| 60 | `def main():` | Define the program's main function. |
+| 61 | `"""Save one Grad-CAM picture for each video given."""` | Docstring. |
+| 62 | `parser = argparse.ArgumentParser(description=__doc__)` | Set up option reading. |
+| 63 | `parser.add_argument("videos", type=Path, nargs="+")` | One or more videos. |
+| 64 | `parser.add_argument("--checkpoint", type=Path, default=Path("data/mil-r3d18/best.pt"))` | The trained model. The default is the frozen Stage 1 one. |
+| 65 | `parser.add_argument("--output", type=Path, default=Path("data/figures"))` | Where to save the pictures. |
+| 66 | `args = parser.parse_args()` | Read the options. |
+| 67 | `args.output.mkdir(parents=True, exist_ok=True)` | Create the folder. |
+| 69 | `device = "cuda" if torch.cuda.is_available() else "cpu"` | Use the GPU if there is one. |
+| 70 | `model, _ = load_trained_model(args.checkpoint, device)` | Load the model; the threshold is not needed here. |
+| 71 | `for video in args.videos:` | Handle one video at a time. |
+| 72 | `frames, clip, probability, start, end = best_window(model, video, device)` | Find its most suspicious window. |
+| 73 | `path = args.output / f"gradcam_{video.stem}.png"` | Name the picture after the video. |
+| 74 | `cv2.imwrite(str(path), overlay(frames, grad_cam(model, clip)))` | Compute the heat map and save the picture. |
+| 75 | `print(f"{video.name}: probability={probability:.4f} at {start:.1f}-{end:.1f} s -> {path}")` | Print the score and where the picture went. |
+| 78 | `if __name__ == "__main__":` | Run only when started as a program. |
+| 79 | `main()` | Start it. |
+
+### 4.26 `src/demo.py`
+
+Phase 7: the sliding-window demo.
+
+```python
+"""Slide a two-second window over a video and show the score over time."""
+
+import argparse
+import csv
+from pathlib import Path
+
+import cv2
+import matplotlib
+
+matplotlib.use("Agg")  # draw into files, without opening a window
+import matplotlib.pyplot as plt
+import torch
+
+from .data import CLIP_SECONDS, preprocess_clip, read_frames
+from .mil import clip_scores
+from .model import load_trained_model
+
+# The threshold equals one validation video's score, so allow for tiny rounding
+# differences between a CPU and a GPU.
+TOLERANCE = 1e-4
+
+
+def sliding_windows(frame_count, fps, stride_seconds):
+    """Return overlapping (start_frame, end_frame) windows that reach the last frame."""
+    length = min(round(CLIP_SECONDS * fps), frame_count)
+    step = max(1, round(stride_seconds * fps))
+    starts = list(range(0, frame_count - length + 1, step))
+    if starts[-1] + length < frame_count:
+        starts.append(frame_count - length)
+    return [(start, start + length) for start in starts]
+
+
+def score_windows(model, path, windows, device):
+    """Return the shoplifting probability of every window."""
+    probabilities = []
+    for start, end in windows:
+        clip = preprocess_clip(read_frames(path, start, end)).unsqueeze(0).to(device)
+        with torch.no_grad():
+            probabilities.append(clip_scores(model, clip).sigmoid().item())
+    return probabilities
+
+
+def frame_scores(frame_count, windows, probabilities):
+    """Give each frame the highest score of the windows that contain it."""
+    scores = [0.0] * frame_count
+    for (start, end), probability in zip(windows, probabilities):
+        for frame in range(start, end):
+            scores[frame] = max(scores[frame], probability)
+    return scores
+
+
+def write_video(source, target, scores, threshold, fps):
+    """Copy the video and draw each frame's score on it."""
+    capture = cv2.VideoCapture(str(source))
+    size = (int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+    writer = cv2.VideoWriter(str(target), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+    for score in scores:
+        ok, frame = capture.read()
+        if not ok:
+            break
+        flagged = score >= threshold - TOLERANCE
+        color = (0, 0, 255) if flagged else (0, 200, 0)  # OpenCV order: blue, green, red
+        text = f"{'REVIEW' if flagged else 'ok'}  {score:.2f}"
+        cv2.rectangle(frame, (0, 0), (int(size[0] * score), 12), color, -1)
+        cv2.putText(frame, text, (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, 2)
+        writer.write(frame)
+    capture.release()
+    writer.release()
+
+
+def plot_timeline(times, probabilities, threshold, path):
+    """Draw each window's probability at the middle of the window."""
+    plt.figure(figsize=(8, 3))
+    plt.plot(times, probabilities, marker="o")
+    plt.axhline(threshold, color="black", linestyle="--", label=f"threshold {threshold:.3f}")
+    plt.ylim(0, 1)
+    plt.xlabel("seconds")
+    plt.ylabel("probability")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(path, dpi=150)
+    plt.close()
+
+
+def main():
+    """Score one video and save a marked copy, a plot and a table."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("video", type=Path)
+    parser.add_argument("--checkpoint", type=Path, default=Path("data/mil-r3d18/best.pt"))
+    parser.add_argument("--stride", type=float, default=1.0, help="seconds between windows")
+    parser.add_argument("--output", type=Path, default=Path("data/demo"))
+    args = parser.parse_args()
+
+    capture = cv2.VideoCapture(str(args.video))
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    capture.release()
+    if fps <= 0 or frame_count <= 0:
+        raise SystemExit(f"could not read video: {args.video}")
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model, threshold = load_trained_model(args.checkpoint, device)
+    windows = sliding_windows(frame_count, fps, args.stride)
+    probabilities = score_windows(model, args.video, windows, device)
+
+    args.output.mkdir(parents=True, exist_ok=True)
+    name = args.video.stem
+    with open(args.output / f"{name}.csv", "w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow(["start_seconds", "end_seconds", "probability"])
+        for (start, end), probability in zip(windows, probabilities):
+            writer.writerow([start / fps, end / fps, probability])
+    times = [(start + end) / 2 / fps for start, end in windows]
+    plot_timeline(times, probabilities, threshold, args.output / f"{name}.png")
+    scores = frame_scores(frame_count, windows, probabilities)
+    write_video(args.video, args.output / f"{name}.mp4", scores, threshold, fps)
+
+    verdict = "flag for review" if max(probabilities) >= threshold - TOLERANCE else "not flagged"
+    print(f"{args.video.name}: highest probability {max(probabilities):.4f} "
+          f"(threshold {threshold:.4f}) -> {verdict}")
+    print(f"Saved {name}.mp4, {name}.png and {name}.csv in {args.output}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `"""Slide a two-second window over a video and show the score over time."""` | Docstring. |
+| 3 | `import argparse` | Read command-line options. |
+| 4 | `import csv` | Write the table of scores. |
+| 5 | `from pathlib import Path` | Import paths. |
+| 7 | `import cv2` | OpenCV reads and writes video. |
+| 8 | `import matplotlib` | The charting library. |
+| 10 | `matplotlib.use("Agg")  # draw into files, without opening a window` | Draw to files only. |
+| 11 | `import matplotlib.pyplot as plt` | The plotting functions. |
+| 12 | `import torch` | PyTorch. |
+| 14 | `from .data import CLIP_SECONDS, preprocess_clip, read_frames` | Window length and video functions from `data.py`. |
+| 15 | `from .mil import clip_scores` | The shared scoring rule. |
+| 16 | `from .model import load_trained_model` | The loader for a trained checkpoint. |
+| 18 | `# The threshold equals one validation video's score, so allow for tiny rounding` | Comment: why a tolerance exists. |
+| 19 | `# differences between a CPU and a GPU.` | Comment, continued. |
+| 20 | `TOLERANCE = 1e-4` | Scores this close below the threshold still count as reaching it. |
+| 23 | `def sliding_windows(frame_count, fps, stride_seconds):` | Define the overlapping windows. |
+| 24 | `"""Return overlapping (start_frame, end_frame) windows that reach the last frame."""` | Docstring. |
+| 25 | `length = min(round(CLIP_SECONDS * fps), frame_count)` | Two seconds in frames, or the whole video if shorter. |
+| 26 | `step = max(1, round(stride_seconds * fps))` | Frames between window starts, at least 1. |
+| 27 | `starts = list(range(0, frame_count - length + 1, step))` | Every start that leaves room for a full window. |
+| 28 | `if starts[-1] + length < frame_count:` | Is the end of the video still uncovered? |
+| 29 | `starts.append(frame_count - length)` | Add one last window that ends on the final frame. |
+| 30 | `return [(start, start + length) for start in starts]` | Turn starts into (start, end) pairs. |
+| 33 | `def score_windows(model, path, windows, device):` | Define the scoring of all windows. |
+| 34 | `"""Return the shoplifting probability of every window."""` | Docstring. |
+| 35 | `probabilities = []` | Collect one probability per window. |
+| 36 | `for start, end in windows:` | Go through the windows. |
+| 37 | `clip = preprocess_clip(read_frames(path, start, end)).unsqueeze(0).to(device)` | Read, preprocess and add the batch dimension. |
+| 38 | `with torch.no_grad():` | No gradients are needed. |
+| 39 | `probabilities.append(clip_scores(model, clip).sigmoid().item())` | Score and turn into a probability. |
+| 40 | `return probabilities` | Return them in time order. |
+| 43 | `def frame_scores(frame_count, windows, probabilities):` | Define the per-frame scores for the video overlay. |
+| 44 | `"""Give each frame the highest score of the windows that contain it."""` | Docstring. |
+| 45 | `scores = [0.0] * frame_count` | Start every frame at 0. |
+| 46 | `for (start, end), probability in zip(windows, probabilities):` | Pair each window with its probability. |
+| 47 | `for frame in range(start, end):` | Go through the frames inside that window. |
+| 48 | `scores[frame] = max(scores[frame], probability)` | Keep the highest score that covers the frame. |
+| 49 | `return scores` | Return one score per frame. |
+| 52 | `def write_video(source, target, scores, threshold, fps):` | Define the video writer. |
+| 53 | `"""Copy the video and draw each frame's score on it."""` | Docstring. |
+| 54 | `capture = cv2.VideoCapture(str(source))` | Open the original video. |
+| 55 | `size = (int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)))` | Its width and height. |
+| 56 | `writer = cv2.VideoWriter(str(target), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)` | Create an MP4 writer with the same size and frame rate. |
+| 57 | `for score in scores:` | Go through the per-frame scores. |
+| 58 | `ok, frame = capture.read()` | Read the next frame. |
+| 59 | `if not ok:` | Stop if the video ends early. |
+| 60 | `break` | Leave the loop. |
+| 61 | `flagged = score >= threshold - TOLERANCE` | Is this frame at or above the threshold? |
+| 62 | `color = (0, 0, 255) if flagged else (0, 200, 0)  # OpenCV order: blue, green, red` | Red for flagged, green otherwise. |
+| 63 | `text = f"{'REVIEW' if flagged else 'ok'}  {score:.2f}"` | The words to show: a request for review, never a verdict of guilt. |
+| 64 | `cv2.rectangle(frame, (0, 0), (int(size[0] * score), 12), color, -1)` | A bar at the top whose length is the probability. |
+| 65 | `cv2.putText(frame, text, (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, 2)` | Write the text and number. |
+| 66 | `writer.write(frame)` | Add the frame to the new video. |
+| 67 | `capture.release()` | Close the input. |
+| 68 | `writer.release()` | Finish the output file. |
+| 71 | `def plot_timeline(times, probabilities, threshold, path):` | Define the timeline chart. |
+| 72 | `"""Draw each window's probability at the middle of the window."""` | Docstring. |
+| 73 | `plt.figure(figsize=(8, 3))` | Start a wide figure. |
+| 74 | `plt.plot(times, probabilities, marker="o")` | Plot probability against time. |
+| 75 | `plt.axhline(threshold, color="black", linestyle="--", label=f"threshold {threshold:.3f}")` | Dashed line at the threshold. |
+| 76 | `plt.ylim(0, 1)` | Probabilities run from 0 to 1. |
+| 77 | `plt.xlabel("seconds")` | Label time. |
+| 78 | `plt.ylabel("probability")` | Label probability. |
+| 79 | `plt.legend()` | Show the legend. |
+| 80 | `plt.tight_layout()` | Fit everything. |
+| 81 | `plt.savefig(path, dpi=150)` | Save the picture. |
+| 82 | `plt.close()` | Close the figure. |
+| 85 | `def main():` | Define the program's main function. |
+| 86 | `"""Score one video and save a marked copy, a plot and a table."""` | Docstring. |
+| 87 | `parser = argparse.ArgumentParser(description=__doc__)` | Set up option reading. |
+| 88 | `parser.add_argument("video", type=Path)` | The video to check. |
+| 89 | `parser.add_argument("--checkpoint", type=Path, default=Path("data/mil-r3d18/best.pt"))` | The trained model to use. |
+| 90 | `parser.add_argument("--stride", type=float, default=1.0, help="seconds between windows")` | How far the window moves each step. |
+| 91 | `parser.add_argument("--output", type=Path, default=Path("data/demo"))` | Where the three output files go. |
+| 92 | `args = parser.parse_args()` | Read the options. |
+| 94 | `capture = cv2.VideoCapture(str(args.video))` | Open the video. |
+| 95 | `fps = capture.get(cv2.CAP_PROP_FPS)` | Its frame rate. |
+| 96 | `frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))` | Its frame count. |
+| 97 | `capture.release()` | Close it. |
+| 98 | `if fps <= 0 or frame_count <= 0:` | Is the information unusable? |
+| 99 | `raise SystemExit(f"could not read video: {args.video}")` | Stop with a clear message. |
+| 101 | `device = "cuda" if torch.cuda.is_available() else "cpu"` | Use the GPU if there is one. |
+| 102 | `model, threshold = load_trained_model(args.checkpoint, device)` | Load the model and its threshold. |
+| 103 | `windows = sliding_windows(frame_count, fps, args.stride)` | Cut the video into windows. |
+| 104 | `probabilities = score_windows(model, args.video, windows, device)` | Score them. |
+| 106 | `args.output.mkdir(parents=True, exist_ok=True)` | Create the output folder. |
+| 107 | `name = args.video.stem` | The video's name without its extension. |
+| 108 | `with open(args.output / f"{name}.csv", "w", newline="", encoding="utf-8") as file:` | Open the CSV file. |
+| 109 | `writer = csv.writer(file)` | Make a CSV writer. |
+| 110 | `writer.writerow(["start_seconds", "end_seconds", "probability"])` | Write the column names. |
+| 111 | `for (start, end), probability in zip(windows, probabilities):` | Go through windows and scores. |
+| 112 | `writer.writerow([start / fps, end / fps, probability])` | Write one row in seconds. |
+| 113 | `times = [(start + end) / 2 / fps for start, end in windows]` | The middle of each window, for the chart. |
+| 114 | `plot_timeline(times, probabilities, threshold, args.output / f"{name}.png")` | Save the chart. |
+| 115 | `scores = frame_scores(frame_count, windows, probabilities)` | Work out each frame's score. |
+| 116 | `write_video(args.video, args.output / f"{name}.mp4", scores, threshold, fps)` | Save the marked video. |
+| 118 | `verdict = "flag for review" if max(probabilities) >= threshold - TOLERANCE else "not flagged"` | The video is flagged if any window reaches the threshold. |
+| 119 | `print(f"{args.video.name}: highest probability {max(probabilities):.4f} "` | Print the highest score. |
+| 120 | `f"(threshold {threshold:.4f}) -> {verdict}")` | Print the threshold and result (second half of the same print). |
+| 121 | `print(f"Saved {name}.mp4, {name}.png and {name}.csv in {args.output}")` | Say where the files are. |
+| 124 | `if __name__ == "__main__":` | Run only when started as a program. |
+| 125 | `main()` | Start it. |
+
+### 4.27 `src/check_overlap.py`
+
+Finds videos in different splits that were cut from the same recording.
+
+```python
+"""Find videos that were cut from the same recording but put in different splits."""
+
+import argparse
+import hashlib
+from itertools import combinations
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .data import read_split
+
+SIZE = (160, 120)  # width, height used to compare frames
+PIXEL_CHANGE = 20  # grey levels (0-255) before a pixel counts as different
+MAX_CHANGED = 0.01  # two frames match if under 1% of their pixels differ
+MIN_SHARED = 0.5  # report a pair if half of the sampled frames match in step
+STEP = 10  # sample every 10th frame of the first video
+
+
+def grey_frames(path):
+    """Return every frame of a video, small and grey, shape (frames, 120, 160)."""
+    capture = cv2.VideoCapture(str(path))
+    frames = []
+    while True:
+        ok, frame = capture.read()
+        if not ok:
+            break
+        frames.append(cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), SIZE))
+    capture.release()
+    if not frames:
+        raise ValueError(f"could not read video: {path}")
+    return np.stack(frames)
+
+
+def shared_fraction(first, second):
+    """Return how much of `first` also appears in `second` at one steady time shift."""
+    rough = second[:, ::4, ::4].reshape(len(second), -1).astype(np.int16)
+    samples = range(0, len(first), STEP)
+    shifts = []
+    for index in samples:
+        small = first[index, ::4, ::4].ravel().astype(np.int16)
+        nearest = int(np.abs(rough - small).mean(axis=1).argmin())  # quick search
+        difference = np.abs(first[index].astype(np.int16) - second[nearest])
+        if (difference > PIXEL_CHANGE).mean() < MAX_CHANGED:  # careful check
+            shifts.append(nearest - index)
+    if not shifts:
+        return 0.0
+    # Real shared footage matches at the same time shift again and again.
+    best = max(sum(abs(shift - other) <= 2 for shift in shifts) for other in shifts)
+    return best / len(samples)
+
+
+def main():
+    """Compare every pair of videos from different splits."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-root", type=Path, default=Path("data"))
+    args = parser.parse_args()
+
+    split_of, frames, digest = {}, {}, {}
+    for split in ("train", "val", "test"):
+        for row in read_split(Path("splits") / f"{split}.csv"):
+            path = row["path"]
+            split_of[path] = split
+            frames[path] = grey_frames(args.data_root / path)
+            digest[path] = hashlib.sha256((args.data_root / path).read_bytes()).hexdigest()
+
+    leaked = {}  # (held-out split, earlier split) -> held-out videos seen there
+    for a, b in combinations(split_of, 2):  # a is from the same or an earlier split than b
+        if split_of[a] == split_of[b]:
+            continue
+        identical = digest[a] == digest[b]
+        shared = 1.0 if identical else max(shared_fraction(frames[a], frames[b]),
+                                           shared_fraction(frames[b], frames[a]))
+        if shared >= MIN_SHARED:
+            note = "identical file" if identical else f"{shared:.0%} shared"
+            print(f"{split_of[a]:5} {a}  <->  {split_of[b]:4} {b}  ({note})")
+            leaked.setdefault((split_of[b], split_of[a]), set()).add(b)
+
+    for (held_out, seen_in), videos in sorted(leaked.items()):
+        total = sum(split == held_out for split in split_of.values())
+        print(f"{len(videos)} of {total} {held_out} videos share footage with {seen_in}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `"""Find videos that were cut from the same recording but put in different splits."""` | Docstring. |
+| 3 | `import argparse` | Read command-line options. |
+| 4 | `import hashlib` | `hashlib` fingerprints a file to find exact copies. |
+| 5 | `from itertools import combinations` | `combinations` lists every pair once. |
+| 6 | `from pathlib import Path` | Import paths. |
+| 8 | `import cv2` | OpenCV reads videos. |
+| 9 | `import numpy as np` | NumPy compares frames. |
+| 11 | `from .data import read_split` | The project's split reader. |
+| 13 | `SIZE = (160, 120)  # width, height used to compare frames` | Frames are compared at 160 x 120. |
+| 14 | `PIXEL_CHANGE = 20  # grey levels (0-255) before a pixel counts as different` | How different a grey value must be to count. |
+| 15 | `MAX_CHANGED = 0.01  # two frames match if under 1% of their pixels differ` | Two frames match if fewer than 1% of pixels differ. |
+| 16 | `MIN_SHARED = 0.5  # report a pair if half of the sampled frames match in step` | Report a pair when at least half the samples match in step. |
+| 17 | `STEP = 10  # sample every 10th frame of the first video` | Check every 10th frame. |
+| 20 | `def grey_frames(path):` | Define the video reader. |
+| 21 | `"""Return every frame of a video, small and grey, shape (frames, 120, 160)."""` | Docstring. |
+| 22 | `capture = cv2.VideoCapture(str(path))` | Open the video. |
+| 23 | `frames = []` | Collect frames here. |
+| 24 | `while True:` | Keep reading. |
+| 25 | `ok, frame = capture.read()` | Get the next frame. |
+| 26 | `if not ok:` | Stop at the end. |
+| 27 | `break` | Leave the loop. |
+| 28 | `frames.append(cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), SIZE))` | Make it grey and small, to save memory. |
+| 29 | `capture.release()` | Close the video. |
+| 30 | `if not frames:` | Nothing read? |
+| 31 | `raise ValueError(f"could not read video: {path}")` | Fail loudly. |
+| 32 | `return np.stack(frames)` | Return one array of all frames. |
+| 35 | `def shared_fraction(first, second):` | Define the comparison of two videos. |
+| 36 | `"""Return how much of `first` also appears in `second` at one steady time shift."""` | Docstring. |
+| 37 | `rough = second[:, ::4, ::4].reshape(len(second), -1).astype(np.int16)` | An even smaller copy of the second video, for a quick search. |
+| 38 | `samples = range(0, len(first), STEP)` | The frames of the first video to test. |
+| 39 | `shifts = []` | Time shifts of the matching frames. |
+| 40 | `for index in samples:` | Go through the samples. |
+| 41 | `small = first[index, ::4, ::4].ravel().astype(np.int16)` | Shrink the sampled frame the same way. |
+| 42 | `nearest = int(np.abs(rough - small).mean(axis=1).argmin())  # quick search` | Find the most similar frame in the other video. |
+| 43 | `difference = np.abs(first[index].astype(np.int16) - second[nearest])` | Measure the difference at 160 x 120. |
+| 44 | `if (difference > PIXEL_CHANGE).mean() < MAX_CHANGED:  # careful check` | Do nearly all pixels agree? |
+| 45 | `shifts.append(nearest - index)` | Remember how far apart in time the two frames are. |
+| 46 | `if not shifts:` | Did nothing match? |
+| 47 | `return 0.0` | Then nothing is shared. |
+| 48 | `# Real shared footage matches at the same time shift again and again.` | Comment: why the time shift matters. |
+| 49 | `best = max(sum(abs(shift - other) <= 2 for shift in shifts) for other in shifts)` | Count the matches that agree on one shift, within 2 frames. |
+| 50 | `return best / len(samples)` | Return them as a share of all samples. |
+| 53 | `def main():` | Define the program's main function. |
+| 54 | `"""Compare every pair of videos from different splits."""` | Docstring. |
+| 55 | `parser = argparse.ArgumentParser(description=__doc__)` | Set up option reading. |
+| 56 | `parser.add_argument("--data-root", type=Path, default=Path("data"))` | Where the videos are. |
+| 57 | `args = parser.parse_args()` | Read the options. |
+| 59 | `split_of, frames, digest = {}, {}, {}` | Three tables: split, frames and fingerprint of each video. |
+| 60 | `for split in ("train", "val", "test"):` | Go through the splits in order. |
+| 61 | `for row in read_split(Path("splits") / f"{split}.csv"):` | Go through its videos. |
+| 62 | `path = row["path"]` | The video's path. |
+| 63 | `split_of[path] = split` | Remember its split. |
+| 64 | `frames[path] = grey_frames(args.data_root / path)` | Read its frames. |
+| 65 | `digest[path] = hashlib.sha256((args.data_root / path).read_bytes()).hexdigest()` | Fingerprint the file. |
+| 67 | `leaked = {}  # (held-out split, earlier split) -> held-out videos seen there` | Collect the affected videos for the summary. |
+| 68 | `for a, b in combinations(split_of, 2):  # a is from the same or an earlier split than b` | Look at every pair. |
+| 69 | `if split_of[a] == split_of[b]:` | Is it within one split? |
+| 70 | `continue` | Then it cannot leak; skip it. |
+| 71 | `identical = digest[a] == digest[b]` | Are the two files byte-for-byte the same? |
+| 72 | `shared = 1.0 if identical else max(shared_fraction(frames[a], frames[b]),` | Otherwise compare both ways and keep the larger share. |
+| 73 | `shared_fraction(frames[b], frames[a]))` | The second half of that comparison. |
+| 74 | `if shared >= MIN_SHARED:` | Is enough footage shared? |
+| 75 | `note = "identical file" if identical else f"{shared:.0%} shared"` | Describe how. |
+| 76 | `print(f"{split_of[a]:5} {a}  <->  {split_of[b]:4} {b}  ({note})")` | Print the pair. |
+| 77 | `leaked.setdefault((split_of[b], split_of[a]), set()).add(b)` | Count the later video once. |
+| 79 | `for (held_out, seen_in), videos in sorted(leaked.items()):` | Go through the summaries. |
+| 80 | `total = sum(split == held_out for split in split_of.values())` | Count the videos in that split. |
+| 81 | `print(f"{len(videos)} of {total} {held_out} videos share footage with {seen_in}")` | Print the result. |
+| 84 | `if __name__ == "__main__":` | Run only when started as a program. |
+| 85 | `main()` | Start it. |
+
+### 4.28 `tests/test_analysis.py`
+
+Tests for the Phase 7 code and the overlap check.
+
+```python
+"""Checks for the error list, Grad-CAM and the demo windows. No dataset needed."""
+
+import numpy as np
+import torch
+from torch import nn
+
+from src.check_overlap import shared_fraction
+from src.demo import frame_scores, sliding_windows
+from src.errors import find_errors
+from src.gradcam import grad_cam
+
+
+class TinyModel(nn.Module):
+    """A frozen one-layer stand-in with the same layer4 and fc names as R3D-18."""
+
+    def __init__(self):
+        super().__init__()
+        self.layer4 = nn.Conv3d(3, 4, 3, stride=2, padding=1)
+        self.fc = nn.Linear(4, 2)
+        for parameter in self.parameters():
+            parameter.requires_grad = False
+
+    def forward(self, batch):
+        return self.fc(self.layer4(batch).mean(dim=(2, 3, 4)))
+
+
+def test_find_errors_separates_false_alarms_from_misses():
+    rows = [{"label": label, "predicted_label": predicted}
+            for label, predicted in (("0", "1"), ("1", "0"), ("1", "1"), ("0", "0"))]
+    false_alarms, missed = find_errors(rows)
+    assert false_alarms == [rows[0]]
+    assert missed == [rows[1]]
+
+
+def test_grad_cam_matches_the_clip_size_even_with_a_frozen_model():
+    torch.manual_seed(0)
+    heat = grad_cam(TinyModel(), torch.rand(3, 16, 32, 32))
+    assert heat.shape == (16, 32, 32)
+    assert 0 <= heat.min() and heat.max() <= 1
+
+
+def test_sliding_windows_overlap_and_reach_the_end():
+    assert sliding_windows(95, 30, 1.0) == [(0, 60), (30, 90), (35, 95)]
+    assert sliding_windows(40, 30, 1.0) == [(0, 40)]
+
+
+def test_each_frame_takes_the_highest_covering_score():
+    assert frame_scores(4, [(0, 3), (1, 4)], [0.2, 0.9]) == [0.2, 0.9, 0.9, 0.9]
+
+
+def test_shared_footage_is_found_even_when_cut_at_a_different_time():
+    random = np.random.default_rng(0)
+    recording = random.integers(0, 256, (80, 120, 160), dtype=np.uint8)
+    other = random.integers(0, 256, (60, 120, 160), dtype=np.uint8)
+    assert shared_fraction(recording[:60], recording[20:]) > 0.6
+    assert shared_fraction(recording[:60], other) == 0.0
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `"""Checks for the error list, Grad-CAM and the demo windows. No dataset needed."""` | Docstring. |
+| 3 | `import numpy as np` | NumPy makes fake frames. |
+| 4 | `import torch` | PyTorch. |
+| 5 | `from torch import nn` | Network building blocks. |
+| 7 | `from src.check_overlap import shared_fraction` | The overlap comparison. |
+| 8 | `from src.demo import frame_scores, sliding_windows` | The demo's window functions. |
+| 9 | `from src.errors import find_errors` | The mistake finder. |
+| 10 | `from src.gradcam import grad_cam` | Grad-CAM. |
+| 13 | `class TinyModel(nn.Module):` | A tiny stand-in model, so no pretrained weights are needed. |
+| 14 | `"""A frozen one-layer stand-in with the same layer4 and fc names as R3D-18."""` | Docstring. |
+| 16 | `def __init__(self):` | Its setup. |
+| 17 | `super().__init__()` | Start as any PyTorch module does. |
+| 18 | `self.layer4 = nn.Conv3d(3, 4, 3, stride=2, padding=1)` | One 3D convolution playing the role of `layer4`. |
+| 19 | `self.fc = nn.Linear(4, 2)` | The two-class head. |
+| 20 | `for parameter in self.parameters():` | Go through the weights. |
+| 21 | `parameter.requires_grad = False` | Freeze them, like the real encoder. |
+| 23 | `def forward(self, batch):` | How data flows through it. |
+| 24 | `return self.fc(self.layer4(batch).mean(dim=(2, 3, 4)))` | Convolve, average, classify. |
+| 27 | `def test_find_errors_separates_false_alarms_from_misses():` | Test the mistake finder. |
+| 28 | `rows = [{"label": label, "predicted_label": predicted}` | Make four rows, one per outcome. |
+| 29 | `for label, predicted in (("0", "1"), ("1", "0"), ("1", "1"), ("0", "0"))]` | The four combinations of label and prediction. |
+| 30 | `false_alarms, missed = find_errors(rows)` | Run the function. |
+| 31 | `assert false_alarms == [rows[0]]` | The flagged Normal video is a false alarm. |
+| 32 | `assert missed == [rows[1]]` | The unflagged Shoplifting video is a miss. |
+| 35 | `def test_grad_cam_matches_the_clip_size_even_with_a_frozen_model():` | Test Grad-CAM on a frozen model. |
+| 36 | `torch.manual_seed(0)` | Make the random numbers repeatable. |
+| 37 | `heat = grad_cam(TinyModel(), torch.rand(3, 16, 32, 32))` | Compute a heat map. |
+| 38 | `assert heat.shape == (16, 32, 32)` | It has the clip's frames, height and width. |
+| 39 | `assert 0 <= heat.min() and heat.max() <= 1` | Its values stay between 0 and 1. |
+| 42 | `def test_sliding_windows_overlap_and_reach_the_end():` | Test the windows. |
+| 43 | `assert sliding_windows(95, 30, 1.0) == [(0, 60), (30, 90), (35, 95)]` | The last window is added so frame 95 is covered. |
+| 44 | `assert sliding_windows(40, 30, 1.0) == [(0, 40)]` | A short video is one window. |
+| 47 | `def test_each_frame_takes_the_highest_covering_score():` | Test the per-frame scores. |
+| 48 | `assert frame_scores(4, [(0, 3), (1, 4)], [0.2, 0.9]) == [0.2, 0.9, 0.9, 0.9]` | Overlaps take the higher score. |
+| 51 | `def test_shared_footage_is_found_even_when_cut_at_a_different_time():` | Test the overlap check. |
+| 52 | `random = np.random.default_rng(0)` | A seeded random generator. |
+| 53 | `recording = random.integers(0, 256, (80, 120, 160), dtype=np.uint8)` | An invented recording of 80 noise frames. |
+| 54 | `other = random.integers(0, 256, (60, 120, 160), dtype=np.uint8)` | An unrelated one. |
+| 55 | `assert shared_fraction(recording[:60], recording[20:]) > 0.6` | Two cuts from one recording are recognised. |
+| 56 | `assert shared_fraction(recording[:60], other) == 0.0` | Unrelated footage is not. |
+
 ## 5. Concepts
 
 - **3D convolution:** a small filter slides over height, width and time, so it can respond to movement.
@@ -2804,7 +3680,7 @@ if RUN_STAGE2:
 - **Loss, optimizer, learning rate:** how wrong we are; how weights are changed; how big each change is.
 - **Overfitting:** memorising the training videos instead of learning the pattern. Watched with validation data.
 - **Data leakage:** information about validation or test videos reaching training.
-- **Grad-CAM** (Phase 7, not written yet): a heat map of which parts of a clip influenced the decision.
+- **Grad-CAM:** a heat map of which parts of a clip pushed the score toward shoplifting (`gradcam.py`). It weights each `layer4` channel by its gradient. It shows where the model looked, not whether it was right.
 
 ## 6. Common errors
 

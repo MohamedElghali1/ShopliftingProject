@@ -1,5 +1,9 @@
 # Frozen R3D-18 MIL validation
 
+> **Warning:** many videos in different splits are cuts of the same recording, so
+> the scores below are not scores on unseen footage. See
+> [error_analysis.md](error_analysis.md).
+
 The first MIL run used 127 training videos and 28 validation videos from the
 fixed MNNIT v1 splits. R3D-18 encoded 768 training clips and 170 validation
 clips on CPU. It used two-second windows and added a final window if needed

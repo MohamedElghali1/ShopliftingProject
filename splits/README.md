@@ -1,5 +1,9 @@
 # Group annotations and dataset splits
 
+> **Known problem:** these splits group by file, but many files are overlapping
+> cuts of one recording. Run `python -m src.check_overlap`. See
+> [the error analysis](../docs/error_analysis.md).
+
 For dataset v1, each source video is a separate incident. The `group` column
 in `groups.csv` uses the lowercase relative path of that source video. All clips
 sampled from one source inherit its split. Actors, scenes and recording sessions
