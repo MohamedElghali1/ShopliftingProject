@@ -1,6 +1,7 @@
 # Phase 7: error analysis
 
-The test set has not been scored by any model.
+This analysis uses validation videos. The chosen model was run on the test set
+afterwards, once: see [test_results.md](test_results.md).
 
 ## Shared footage, and how it was fixed
 
