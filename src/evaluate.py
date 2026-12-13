@@ -82,14 +82,17 @@ def main():
     """Score the validation videos again with the saved model and threshold."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("data"))
-    parser.add_argument("--output", type=Path, default=Path("data/mil-r3d18"))
+    parser.add_argument("--model", choices=("r3d18", "resnet18"), default="r3d18")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    args.output = args.output or Path(f"data/mil-{args.model}")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     best = torch.load(args.output / "best.pt", weights_only=True)
     bags = load_bags(
         args.data_root, Path("splits/val.csv"), args.output / "val-features.pt",
         device, best["settings"]["seed"],
+        model_name=best["settings"].get("model", "r3d18"),
     )
     head = nn.Linear(bags[0].features.shape[1], 2)
     head.load_state_dict(best["head"])

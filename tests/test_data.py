@@ -37,6 +37,13 @@ def test_frames_become_a_normalized_rgb_tensor(video):
     torch.testing.assert_close(pixel, torch.tensor([230.0, 80.0, 20.0]), rtol=0, atol=5)
 
 
+def test_resnet_uses_imagenet_normalization(video):
+    clip = preprocess_clip(read_frames(video, 16, 32), model_name="resnet18")
+    pixel = clip[:, 0, 56, 12]
+    rgb = (pixel * torch.tensor([0.229, 0.224, 0.225]) + torch.tensor([0.485, 0.456, 0.406])) * 255
+    torch.testing.assert_close(rgb, torch.tensor([230.0, 80.0, 20.0]), rtol=0, atol=5)
+
+
 def test_short_window_repeats_frames_in_order(video):
     frames = read_frames(video, 2, 4)
     assert frames.shape == (16, 128, 171, 3)
