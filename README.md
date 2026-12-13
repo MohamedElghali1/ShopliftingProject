@@ -8,12 +8,13 @@ Dataset: [MNNIT Shoplifting Dataset, version 1](https://data.mendeley.com/datase
 | Path | Contents |
 |---|---|
 | `src/` | data loading, model, training, evaluation |
-| `notebooks/` | [Runnable Python notebooks](notebooks/README.md) with Markdown walkthroughs |
+| `tests/` | small tests that run without the dataset |
+| `notebooks/` | [notebooks](notebooks/README.md) that run the code step by step |
 | `splits/` | the fixed train/validation/test lists |
 | `data/` | local videos (never committed) |
 | `docs/plan.md` | weekly plan |
 | `docs/MASTER_PROMPT.md` | project specification and phase checklist |
-| `docs/CODE_GUIDE.md` | pipeline and Python code guide |
+| `docs/CODE_GUIDE.md` | every line of the code, explained |
 | `docs/data_report.md` | dataset inventory and decoding results |
 | `experiments.csv` | one row per training run |
 
@@ -28,7 +29,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -c "import cv2, matplotlib, numpy, pandas, pytest, sklearn, torch, torchvision; print('Project dependencies imported')"
+.\.venv\Scripts\python.exe -c "import cv2, matplotlib, numpy, pytest, sklearn, torch, torchvision; print('Project dependencies imported')"
 ```
 
 Download `Dataset.zip` in a browser from the dataset page above and keep the
@@ -53,20 +54,6 @@ and files with decoding or metadata issues.
 Use the fixed manifests in [`splits/`](splits/README.md). Each source video has
 its own group ID, and every clip from that source belongs to the same split.
 
-## Prepare clips
-
-For the optional clip-supervised workflow, fill in the start and end times for
-every Shoplifting source in
-[`splits/positive_windows.csv`](splits/positive_windows.csv). Mark a roughly
-two-second interval in which the theft is visible. Use decimal seconds from
-the start of the source video. Add another row with the same path if the video
-has a separate window that should also receive a positive label.
-
-The loader samples 16 RGB frames per clip. It uses consecutive two-second
-windows for Normal sources and only the reviewed intervals for Shoplifting
-sources. See the [code guide](docs/CODE_GUIDE.md) for the loader example and
-run `python -m pytest` in the project environment to check the preprocessing.
-
 ## Train and validate with video labels
 
 The MIL workflow uses the existing video-level labels. It encodes two-second
@@ -80,10 +67,16 @@ $env:TORCH_HOME = Join-Path (Get-Location) '.venv\torch-cache'
 .\.venv\Scripts\python.exe -m src.evaluate
 ```
 
-The output folder `data/mil-r3d18/` contains cached features, `best.pt`,
-`latest.pt`, `validation_metrics.json`, and `validation_windows.csv`. Resume
-with `python -m src.train --resume --epochs 60` in the same environment and
-with the same training settings. Run `python -m src.train --help` for options.
+The output folder `data/mil-r3d18/` contains the saved features, `best.pt`,
+`validation_metrics.json`, and `validation_windows.csv`. Run
+`python -m src.train --help` for the settings. If you replace the videos, delete
+`train-features.pt` and `val-features.pt` so they are computed again.
+
+Run the tests from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
 
 Check proposed validation timestamps in
 [`splits/mil_validation_timestamps.csv`](splits/mil_validation_timestamps.csv)
