@@ -1,115 +1,74 @@
-"""Encode video clips with frozen R3D-18 features and pool scores per source."""
+"""Multiple Instance Learning: a video is a "bag" of clips with a single label."""
 
-from collections import defaultdict
 from dataclasses import dataclass
-from hashlib import sha256
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import torch
 from torch import nn
-from torch.utils.data import DataLoader
 
-from .data import VideoClipDataset, video_metadata
+from .data import clip_windows, preprocess_clip, read_frames, read_split
 from .model import build_model
+
+CLIPS_PER_BATCH = 4
 
 
 @dataclass
 class VideoBag:
-    """Hold one source label, its cached clip features, and their time windows."""
+    """One video: its label, one feature row per clip, and each clip's time window."""
 
     path: str
     label: int
     features: torch.Tensor
-    windows: list[tuple[float, float]]
+    windows: list
 
 
-def save_checkpoint(path: Path, contents: dict) -> None:
-    """Write a checkpoint to a temporary file and atomically replace the target."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as file:
-        temporary = Path(file.name)
-    try:
-        torch.save(contents, temporary)
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def load_bags(
-    data_root: Path,
-    split_csv: Path,
-    cache: Path,
-    device: torch.device,
-    clip_batch_size: int,
-    seed: int,
-    training: bool = False,
-    clip_seconds: float = 2.0,
-) -> tuple[list[VideoBag], str]:
-    """Get one feature matrix per video, reusing features for identical inputs."""
-    root = data_root.resolve()
-    dataset = VideoClipDataset(
-        root, split_csv, training=training, normal_clip_seconds=clip_seconds, video_labels_only=True
-    )
-    paths = dict.fromkeys(clip.path for clip in dataset.clips)
-    fingerprint = sha256(split_csv.read_bytes())
-    fingerprint.update(f"r3d18-mil-v1|{training}|{seed}|{clip_seconds}|{device.type}".encode())
-    for path in paths:
-        stat = path.stat()
-        fingerprint.update(f"{path}|{stat.st_size}|{stat.st_mtime_ns}\n".encode())
-    key = fingerprint.hexdigest()
-
-    if cache.is_file():
-        saved = torch.load(cache, map_location="cpu", weights_only=True)
-        if saved["key"] == key:
-            print(f"{split_csv.name}: using cached clip features from {cache}", flush=True)
-            return [VideoBag(**entry) for entry in saved["bags"]], key
+def load_bags(data_root, split_csv, cache_file, device, seed, training=False):
+    """Run every video of a split through frozen R3D-18, or reuse the saved result."""
+    # If any of these change, the saved features are out of date.
+    key = {"split": Path(split_csv).read_text(), "seed": seed, "training": training}
+    if cache_file.is_file():
+        saved = torch.load(cache_file, weights_only=True)
+        if saved.get("key") == key:
+            print(f"Using saved features from {cache_file}")
+            return [VideoBag(**bag) for bag in saved["bags"]]
 
     torch.manual_seed(seed)
     model = build_model()
-    model.fc = nn.Identity()
-    model = model.to(device).eval()
-    loader = DataLoader(dataset, batch_size=clip_batch_size, shuffle=False)
-    features = defaultdict(list)
-    windows = defaultdict(list)
-    labels = {}
-    fps = {path: video_metadata(path)[0] for path in paths}
-    print(f"{split_csv.name}: encoding {len(dataset)} clips from {len(paths)} videos on {device}", flush=True)
-    offset = 0
-    with torch.no_grad():
-        for batch_index, (frames, _) in enumerate(loader):
-            with torch.autocast(device_type=device.type, enabled=device.type == "cuda"):
-                batch = model(frames.to(device)).float().cpu()
-            for feature, clip in zip(batch, dataset.clips[offset:offset + len(batch)]):
-                rate = fps[clip.path]
-                features[clip.path].append(feature)
-                windows[clip.path].append((clip.start_frame / rate, clip.end_frame / rate))
-                labels[clip.path] = clip.label
-            offset += len(batch)
-            if (batch_index + 1) % 25 == 0 or offset == len(dataset):
-                print(f"{split_csv.name}: encoded {offset}/{len(dataset)} clips", flush=True)
+    model.fc = nn.Identity()  # output the 512 features instead of 2 class scores
+    model.to(device).eval()
 
-    entries = [
-        dict(
-            path=path.relative_to(root).as_posix(), label=labels[path],
-            features=torch.stack(features[path]), windows=windows[path],
+    # Skip one random number so training crops match the run in docs/mil_results.md.
+    torch.empty((), dtype=torch.int64).random_()
+
+    rows = read_split(split_csv)
+    bags = []
+    for number, row in enumerate(rows, start=1):
+        video_path = Path(data_root) / row["path"]
+        fps, windows = clip_windows(video_path)
+        clips = torch.stack(
+            [preprocess_clip(read_frames(video_path, start, end), training) for start, end in windows]
         )
-        for path in paths
-    ]
-    save_checkpoint(cache, {"key": key, "bags": entries})
-    return [VideoBag(**entry) for entry in entries], key
+        with torch.no_grad():
+            features = [model(batch.to(device)).cpu() for batch in clips.split(CLIPS_PER_BATCH)]
+        bags.append({
+            "path": row["path"],
+            "label": int(row["label"]),
+            "features": torch.cat(features),
+            "windows": [(start / fps, end / fps) for start, end in windows],
+        })
+        print(f"Encoded video {number}/{len(rows)}: {row['path']}", flush=True)
+
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"key": key, "bags": bags}, cache_file)
+    return [VideoBag(**bag) for bag in bags]
 
 
-def clip_scores(head: nn.Linear, features: torch.Tensor) -> torch.Tensor:
-    """Convert each clip's two class logits into one shoplifting log-odds score."""
-    logits = head(features)
-    return logits[:, 1] - logits[:, 0]
+def clip_scores(head, features):
+    """Score each clip: shoplifting output minus normal output."""
+    outputs = head(features)
+    return outputs[:, 1] - outputs[:, 0]
 
 
-def bag_scores(head: nn.Linear, bags: list[VideoBag]) -> torch.Tensor:
-    """Pool each source video's clip scores to its highest log-odds score."""
-    if not bags:
-        raise ValueError("expected at least one video bag")
-    features = torch.cat([bag.features for bag in bags])
-    scores = clip_scores(head, features).split([len(bag.features) for bag in bags])
-    return torch.stack([group.max() for group in scores])
+def bag_scores(head, bags):
+    """Score each video with the score of its most suspicious clip (max pooling)."""
+    return torch.stack([clip_scores(head, bag.features).max() for bag in bags])
