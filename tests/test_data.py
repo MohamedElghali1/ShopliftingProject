@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 import torch
 
-from src.data import R3D_MEAN, R3D_STD, clip_windows, preprocess_clip, read_frames
+from src.data import R3D_MEAN, R3D_STD, clip_windows, preprocess_clip, read_frames, video_clips
+from src.finetune import score_clips
 
 
 @pytest.fixture
@@ -69,3 +70,13 @@ def test_training_uses_the_same_crop_and_flip_on_every_frame(monkeypatch):
     pixels = ((clip * std + mean) * 255).round().permute(1, 2, 3, 0).numpy()
     expected = frame[5:117, 7:119][:, ::-1]
     np.testing.assert_array_equal(pixels, np.stack([expected] * 16))
+
+
+def test_stage2_scores_all_generated_windows_without_gradients(video):
+    clips, windows = video_clips(video)
+    model = torch.nn.Sequential(torch.nn.AdaptiveAvgPool3d(1), torch.nn.Flatten(), torch.nn.Linear(3, 2))
+    scores = score_clips(model, clips, "cpu")
+    outputs = model(clips)
+    assert windows == [(0, 2), (2, 4), (3, 5)]
+    assert not scores.requires_grad
+    torch.testing.assert_close(scores, outputs[:, 1] - outputs[:, 0])

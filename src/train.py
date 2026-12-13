@@ -10,7 +10,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .data import read_split
-from .evaluate import choose_threshold, predict_videos, video_metrics, write_results
+from .evaluate import predict_videos, validation_result, video_metrics, write_results
 from .mil import bag_scores, load_bags
 
 
@@ -60,12 +60,8 @@ def fit_head(train_bags, val_bags, args):
             head, train_bags, optimizer, args.batch_size, args.seed + epoch, positive_weight
         )
         predictions = predict_videos(head, val_bags)
-        threshold = choose_threshold(predictions)
-        f1 = video_metrics(predictions, threshold)["f1"]
-        val_loss = F.binary_cross_entropy(
-            torch.tensor([p.probability for p in predictions]),
-            torch.tensor([p.label for p in predictions], dtype=torch.float32),
-        ).item()
+        metrics, val_loss = validation_result(predictions)
+        f1, threshold = metrics["f1"], metrics["threshold"]
         print(
             f"epoch {epoch:02d}  train_loss={train_loss:.4f}  val_loss={val_loss:.4f}  "
             f"val_f1={f1:.4f}  threshold={threshold:.4f}"

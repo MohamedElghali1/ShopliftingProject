@@ -86,6 +86,26 @@ score as averaging frame scores. Both runs use the same MIL loss, splits, and
 threshold selection. The baseline saves its features and results in
 `data/mil-resnet18/`.
 
+## Fine-tune R3D-18
+
+Stage 2 starts from the R3D-18 head saved by Stage 1. It trains `layer4` at
+0.0001 and the head at 0.001. It keeps the video-level labels. The training
+loop scores all clips in small batches, then computes gradients for the
+highest-scoring clip. BatchNorm uses its saved statistics in both passes.
+
+For GPU training, follow the [Kaggle notebook instructions](notebooks/README.md#phase-6-on-kaggle).
+The equivalent local command uses the existing `data/mil-r3d18/best.pt`
+checkpoint and selects CUDA when the installed PyTorch supports it.
+
+```powershell
+python -m src.finetune
+```
+
+The command writes `best.pt`, `latest.pt`, `validation_metrics.json` and
+`validation_windows.csv` to `data/mil-r3d18-stage2/`. To continue from the
+last saved epoch, pass `--resume` and a larger total epoch limit, for example
+`python -m src.finetune --resume --epochs 16`.
+
 Run the tests from the repository root.
 
 ```powershell

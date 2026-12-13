@@ -80,3 +80,11 @@ def preprocess_clip(frames, training=False, model_name="r3d18"):
     mean = torch.tensor(mean).view(3, 1, 1, 1)
     std = torch.tensor(std).view(3, 1, 1, 1)
     return (clip - mean) / std
+
+
+def video_clips(path, training=False, model_name="r3d18"):
+    """Load one video's clip tensors and their time windows in seconds."""
+    fps, windows = clip_windows(path)
+    clips = torch.stack([preprocess_clip(read_frames(path, start, end), training, model_name)
+                         for start, end in windows])
+    return clips, [(start / fps, end / fps) for start, end in windows]
