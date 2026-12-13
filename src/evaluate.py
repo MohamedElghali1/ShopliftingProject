@@ -9,6 +9,7 @@ from pathlib import Path
 import torch
 from sklearn.metrics import confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
 from torch import nn
+from torch.nn import functional as F
 
 from .mil import clip_scores, load_bags
 
@@ -24,15 +25,18 @@ class Prediction:
     end_seconds: float
 
 
+def video_prediction(path, label, scores, windows):
+    """Turn the highest clip score and its window into a video prediction."""
+    score, index = scores.max(dim=0)
+    start, end = windows[index.item()]
+    return Prediction(path, label, score.sigmoid().item(), start, end)
+
+
+@torch.no_grad()
 def predict_videos(head, bags):
-    """For each video, take the highest-scoring clip and turn its score into a probability."""
-    predictions = []
-    for bag in bags:
-        with torch.no_grad():
-            score, index = clip_scores(head, bag.features).max(dim=0)
-        start, end = bag.windows[index.item()]
-        predictions.append(Prediction(bag.path, bag.label, score.sigmoid().item(), start, end))
-    return predictions
+    """Score every video from its cached clip features."""
+    return [video_prediction(bag.path, bag.label, clip_scores(head, bag.features), bag.windows)
+            for bag in bags]
 
 
 def choose_threshold(predictions):
@@ -62,6 +66,16 @@ def video_metrics(predictions, threshold):
         "roc_auc": float(roc_auc_score(labels, probabilities)),
         "confusion_matrix": confusion_matrix(labels, decisions, labels=[0, 1]).tolist(),
     }
+
+
+def validation_result(predictions):
+    """Return the validation metrics and loss used to pick the best epoch."""
+    threshold = choose_threshold(predictions)
+    loss = F.binary_cross_entropy(
+        torch.tensor([p.probability for p in predictions]),
+        torch.tensor([p.label for p in predictions], dtype=torch.float32),
+    ).item()
+    return video_metrics(predictions, threshold), loss
 
 
 def write_results(output, predictions, metrics):

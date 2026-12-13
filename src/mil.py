@@ -6,7 +6,7 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from .data import clip_windows, preprocess_clip, read_frames, read_split
+from .data import read_split, video_clips
 from .model import build_model
 
 CLIPS_PER_BATCH = 4
@@ -61,11 +61,7 @@ def load_bags(data_root, split_csv, cache_file, device, seed, training=False, mo
     bags = []
     for number, row in enumerate(rows, start=1):
         video_path = Path(data_root) / row["path"]
-        fps, windows = clip_windows(video_path)
-        clips = torch.stack(
-            [preprocess_clip(read_frames(video_path, start, end), training, model_name)
-             for start, end in windows]
-        )
+        clips, windows = video_clips(video_path, training, model_name)
         with torch.no_grad():
             features = [encode_batch(model, batch.to(device), model_name).cpu()
                         for batch in clips.split(CLIPS_PER_BATCH)]
@@ -73,7 +69,7 @@ def load_bags(data_root, split_csv, cache_file, device, seed, training=False, mo
             "path": row["path"],
             "label": int(row["label"]),
             "features": torch.cat(features),
-            "windows": [(start / fps, end / fps) for start, end in windows],
+            "windows": windows,
         })
         print(f"Encoded video {number}/{len(rows)}: {row['path']}", flush=True)
 
