@@ -2,82 +2,79 @@
 
 The test set has not been scored by any model.
 
-## Read this first: footage is shared between splits
+## Shared footage, and how it was fixed
 
 Many files in this dataset are overlapping cuts of one longer recording. The
-splits treat each file as its own group, so parts of the same recording are in
-train, validation and test. Run the check yourself:
+first splits treated each file as its own group, so 15 of 28 validation videos
+and 7 of 27 test videos shared footage with training videos. Scores from those
+splits are not scores on unseen footage.
 
-```powershell
-python -m src.check_overlap
-```
+`python -m src.check_overlap --write-groups` now puts all files that share
+footage into one group: 147 overlapping pairs, 182 videos, 90 groups. The new
+splits keep each group together, and `python -m src.check_overlap` reports 0
+pairs across a split border. All models were then trained again.
 
-| Videos | Share footage with | Count |
-| --- | --- | ---: |
-| Validation | training | 15 of 28 |
-| Test | training | 7 of 27 |
-| Test | validation | 3 of 27 |
+The check finds overlapping frames from the same camera. Two cuts of one
+recording that do not overlap, or the same person on another day, are not
+detected.
 
-The check reports a pair when at least half of the sampled frames match at one
-time shift, or when the files are byte-for-byte identical (for example
-`Normal (52)` in train and `Normal (44)` in test). Shorter overlaps are not
-counted, so these numbers are lower limits.
+## Results on the new splits (validation)
 
-**This means the validation scores in this project are not scores on unseen
-footage, and a test run on the current splits would not be either.** The fix is
-to put all files that share footage into one group, make new splits and train
-again. That changes the frozen splits, so the team has to agree first.
+| Metric | Frozen R3D-18 | Frozen 2D ResNet-18 | Fine-tuned R3D-18 |
+| --- | ---: | ---: | ---: |
+| Precision | 0.857 | 0.650 | 0.929 |
+| Recall | 0.857 | 0.929 | 0.929 |
+| F1 | 0.857 | 0.765 | 0.929 |
+| ROC-AUC | 0.862 | 0.653 | 0.913 |
+| Threshold | 0.5042 | 0.1228 | 0.7021 |
+| Best epoch | 24 | 27 | 2 |
 
-On the 13 validation videos with no detected overlap with training, the frozen
-model caught 9 of 9 Shoplifting videos and flagged 2 of 4 Normal videos. That is
-too few to estimate performance.
+Both video models do better than the 2D model. The fine-tuned model is best on
+validation, so it is the candidate for the test run. Treat its lead with care:
+it comes from epoch 2 alone, while the other epochs scored 0.79 to 0.86, and 28
+videos are few. The same videos chose the epoch and the threshold.
 
 ## Which videos were wrong
 
-Frozen R3D-18 (Stage 1), threshold 0.4691:
+Fine-tuned R3D-18:
 
 | Video | True label | Probability | Deciding window | What happens in it |
 | --- | --- | ---: | --- | --- |
-| Normal (20) | Normal | 0.479 | 4-6 s | A person stands at the table. Barely over the threshold. |
-| Normal (69) | Normal | 0.987 | 8-10 s | A person handles a backpack next to the goods. |
-| Normal (89) | Normal | 0.776 | 6-8 s | A person handles items on the table. |
+| Normal (37) | Normal | 0.807 | 2-4 s | A person handles items on the table. |
+| Shoplifting (30) | Shoplifting | 0.029 | 6-8 s | A person stands at the table; the model sees nothing unusual. |
 
-It missed no Shoplifting video. The fine-tuned model (Stage 2) flagged
-Normal (69) and Normal (89), and missed Shoplifting (59). That video shares
-footage with Normal (48), which is in training with the label Normal.
+The frozen model flagged Normal (33) and Normal (43), and missed
+Shoplifting (30) and Shoplifting (39).
 
 ![Probability of every validation video](figures/val_scores.png)
 
 ![Confusion matrix](figures/val_confusion.png)
 
-Several correct Shoplifting videos score just above the threshold, so a small
-change of threshold would change the results.
+The threshold is fragile. It equals the score of one Shoplifting video, and
+three Normal videos score between 0.63 and 0.69, just under it.
 
 ## Grad-CAM
 
 ```powershell
-python -m src.gradcam "data/Dataset/Normal/Normal (69).mp4"
+python -m src.gradcam "data/Dataset/Normal/Normal (37).mp4" --checkpoint data/mil-r3d18-stage2/best.pt
 ```
 
-The pictures are saved in `data/figures/`, which is not committed because the
-frames show people. What we saw on the frozen model:
+The pictures are saved in `data/figures/` by default, which is not committed
+because the frames show people. What we saw on the fine-tuned model:
 
-- Normal (69), a false alarm: the heat is on the backpack and the hands.
-- Shoplifting (14), correct: the heat is also on the item held at the body.
-- Shoplifting (42), correct: the heat is on the person's body and hands.
-- Normal (89), a false alarm: a broad area around the hands and the table.
-- Normal (20), a false alarm: the heat starts on the floor and lower body, which
-  does not look like a meaningful clue.
+- Shoplifting (37), correct: the heat is on the bag and the hands.
+- Normal (37), a false alarm: the heat is also on the hands and the items.
+- Shoplifting (30), a miss: the map is almost empty, so no area pushed the score
+  toward shoplifting.
 
-A possible explanation for Normal (69) is that the model reacts to handling a
-bag. Five pictures cannot prove that. Grad-CAM shows where the score came from,
-not whether the reason is sensible, and `layer4` has only 2 time steps, so it
-says little about when something happened.
+The model seems to react to hands working with items, in correct and wrong
+cases alike. Three pictures cannot prove that. Grad-CAM shows where a score came
+from, not whether the reason is sensible, and `layer4` has only 2 time steps.
 
 ## Demo
 
 ```powershell
-python -m src.demo "data/Dataset/Shoplifting/Shoplifting (14).mp4"
+python -m src.demo "data/Dataset/Shoplifting/Shoplifting (37).mp4" --checkpoint data/mil-r3d18-stage2/best.pt
 ```
 
 It writes a marked video, a plot of the score over time and a CSV to
@@ -85,11 +82,12 @@ It writes a marked video, a plot of the score over time and a CSV to
 that someone stole.
 
 The default windows are 2 s long and start every 1 s. The threshold was chosen
-with windows that do not overlap. On the 28 validation videos both settings gave
-the same flags, but more windows can raise the highest score on other videos.
+with windows that do not overlap. With 1 s steps the fine-tuned model also
+flags Normal (43) on validation (0.709). Pass `--stride 2` for flags that match
+the validation table.
 
 ## Limits
 
 - The footage is staged in one lab, with a small number of people and rooms.
-- Shared footage between splits, described above.
+- People and scenes still recur across splits.
 - False alarms accuse innocent people if a flag is treated as proof.

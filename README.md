@@ -52,8 +52,8 @@ and files with decoding or metadata issues.
 
 ## Dataset splits
 
-Use the fixed manifests in [`splits/`](splits/README.md). Each source video has
-its own group ID, and every clip from that source belongs to the same split.
+Use the fixed manifests in [`splits/`](splits/README.md). Videos that share
+footage have one group ID and belong to the same split.
 
 ## Train and validate with video labels
 
@@ -109,17 +109,23 @@ last saved epoch, pass `--resume` and a larger total epoch limit, for example
 
 ## Error analysis and demo
 
-Both steps below use the frozen model in `data/mil-r3d18/` by default.
-
 ```powershell
-.\.venv\Scripts\python.exe -m src.errors
-.\.venv\Scripts\python.exe -m src.gradcam "data/Dataset/Normal/Normal (69).mp4"
-.\.venv\Scripts\python.exe -m src.demo "data/Dataset/Shoplifting/Shoplifting (14).mp4"
+.\.venv\Scripts\python.exe -m src.errors --results data/mil-r3d18-stage2
+.\.venv\Scripts\python.exe -m src.gradcam "data/Dataset/Normal/Normal (37).mp4" --checkpoint data/mil-r3d18-stage2/best.pt
+.\.venv\Scripts\python.exe -m src.demo "data/Dataset/Shoplifting/Shoplifting (37).mp4" --checkpoint data/mil-r3d18-stage2/best.pt
 .\.venv\Scripts\python.exe -m src.check_overlap
 ```
 
-The [error analysis](docs/error_analysis.md) reports the results, including
-footage that is shared between splits.
+The [error analysis](docs/error_analysis.md) reports the results.
+
+## Final test run
+
+Run this once, after the team agrees on the model. Nothing is tuned on the test
+set. `--split val` rehearses the same code on validation.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.final_run --checkpoint data/mil-r3d18-stage2/best.pt --split test
+```
 
 Run the tests from the repository root.
 

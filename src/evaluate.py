@@ -78,12 +78,12 @@ def validation_result(predictions):
     return video_metrics(predictions, threshold), loss
 
 
-def write_results(output, predictions, metrics):
+def write_results(output, predictions, metrics, name="validation"):
     """Save the metrics as JSON and one CSV row per video."""
     output.mkdir(parents=True, exist_ok=True)
-    (output / "validation_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
+    (output / f"{name}_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
 
-    with open(output / "validation_windows.csv", "w", newline="", encoding="utf-8") as file:
+    with open(output / f"{name}_windows.csv", "w", newline="", encoding="utf-8") as file:
         columns = ["path", "label", "probability", "start_seconds", "end_seconds", "predicted_label"]
         writer = csv.DictWriter(file, fieldnames=columns)
         writer.writeheader()

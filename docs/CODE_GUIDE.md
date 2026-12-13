@@ -31,6 +31,8 @@ Set up the environment as described in the [README](../README.md), then, from th
 | `python -m src.gradcam <video>` | saves a heat-map picture |
 | `python -m src.demo <video>` | scores a video over time and marks a copy |
 | `python -m src.check_overlap` | finds footage shared between splits |
+| `python -m src.check_overlap --write-groups` | regroups the videos before `make_splits` |
+| `python -m src.final_run --checkpoint <best.pt> --split test` | the one-time test run |
 | `python -m src.train` | builds features, then trains (the first run is the slow one) |
 | `python -m src.evaluate` | scores the validation videos with the saved model |
 | `python -m src.train --model resnet18` | encodes clips with 2D ResNet-18 and trains the same MIL head |
@@ -233,8 +235,6 @@ if __name__ == "__main__":
 
 Phase 2. Divides the 182 videos into **train** (the model learns from these), **validation** (used to choose settings) and **test** (used once, at the very end). A *group* is a set of videos that must never be separated; here every video is its own group. The split files are already saved, so you do not need to run this.
 
-#### Imports and settings
-
 ```python
 """Divide the videos into train, validation and test, keeping each group together."""
 
@@ -248,157 +248,54 @@ from .data import read_split
 COLUMNS = ("path", "label", "group")
 RATIOS = {"train": 0.70, "val": 0.15, "test": 0.15}
 ATTEMPTS = 64
-```
 
-| Line | Code | What it does |
-| ---: | --- | --- |
-| 1 | `"""Divide the videos into train, validation and test, keeping each group together."""` | Docstring for the file. |
-| 3 | `import csv` | `csv` reads and writes comma-separated files. |
-| 4 | `import random` | `random` provides shuffling. |
-| 5 | `from collections import Counter, defaultdict` | `Counter` counts values. `defaultdict(list)` is a dictionary that creates an empty list the first time a key is used. |
-| 6 | `from pathlib import Path` | `Path` for file paths. |
-| 8 | `from .data import read_split` | Borrows the CSV reader from `data.py`. The dot means "from this same folder". |
-| 10 | `COLUMNS = ("path", "label", "group")` | The three columns of every split file. |
-| 11 | `RATIOS = {"train": 0.70, "val": 0.15, "test": 0.15}` | Target share of each split: 70 %, 15 %, 15 %. |
-| 12 | `ATTEMPTS = 64` | How many random divisions to try before keeping the best. |
 
-#### split_error
-
-A score for how far one split is from its target. Lower is better.
-
-```python
 def split_error(counts, totals, ratio):
     """How far a split is from its target share of each class (0 is perfect)."""
     return sum((counts[label] / total - ratio) ** 2 for label, total in totals.items())
-```
 
-| Line | Code | What it does |
-| ---: | --- | --- |
-| 15 | `def split_error(counts, totals, ratio):` | `counts` = videos of each class in this split, `totals` = videos of each class overall, `ratio` = the target share. |
-| 16 | `"""How far a split is from its target share of each class (0 is perfect)."""` | Docstring. |
-| 17 | `return sum((counts[label] / total - ratio) ** 2 for label, total in totals.items())` | For each class: (the split's share − target share), squared, then added up. Squaring makes big misses count more and removes the minus sign. Doing it per class keeps both classes balanced. |
 
-#### assign_groups: preparation
-
-```python
 def assign_groups(videos, seed):
     """Return {"train": rows, "val": rows, "test": rows} with no group in two splits."""
     groups = defaultdict(list)
     for video in videos:
         groups[video["group"]].append(video)
+    # A group can hold several videos, sometimes of both classes.
     group_counts = {name: Counter(v["label"] for v in rows) for name, rows in groups.items()}
     totals = Counter(v["label"] for v in videos)
-
-    # Assumes each group holds one class, which is true when a group is one video.
-    normal = sorted(name for name, counts in group_counts.items() if counts["0"])
-    theft = sorted(name for name, counts in group_counts.items() if counts["1"])
+    names = sorted(groups)
 
     rng = random.Random(seed)
     best_error = float("inf")
-```
-
-| Line | Code | What it does |
-| ---: | --- | --- |
-| 20 | `def assign_groups(videos, seed):` | Takes the list of videos (one dictionary each) and a `seed` that fixes the randomness. |
-| 21 | `"""Return {"train": rows, "val": rows, "test": rows} with no group in two splits."""` | Docstring describing the result. |
-| 22 | `groups = defaultdict(list)` | Will map each group name to its videos. |
-| 23 | `for video in videos:` | For every video... |
-| 24 | `groups[video["group"]].append(video)` | ...add it to its group's list. |
-| 25 | `group_counts = {name: Counter(v["label"] for v in rows) for name, rows in groups.items()}` | For each group, count its videos per label. Labels are the text `"0"` or `"1"` because CSV values are text. |
-| 26 | `totals = Counter(v["label"] for v in videos)` | Counts the videos per label in the whole dataset. |
-| 28 | `# Assumes each group holds one class, which is true when a group is one video.` | Comment stating the assumption the next two lines rely on. |
-| 29 | `normal = sorted(name for name, counts in group_counts.items() if counts["0"])` | Names of the groups with Normal videos. Sorting makes the order the same on every computer. |
-| 30 | `theft = sorted(name for name, counts in group_counts.items() if counts["1"])` | Names of the groups with Shoplifting videos. |
-| 32 | `rng = random.Random(seed)` | A random generator with a fixed seed: it produces the same "random" order every run. |
-| 33 | `best_error = float("inf")` | "Infinity", so the first attempt is always better. |
-
-#### assign_groups: one attempt, repeated 64 times
-
-```python
     for _ in range(ATTEMPTS):
-        # Give every split one normal and one shoplifting group to begin with.
-        rng.shuffle(normal)
-        rng.shuffle(theft)
-        pairs = list(zip(normal, theft))
-        rng.shuffle(pairs)
-        assignment = {split: list(pair) for split, pair in zip(RATIOS, pairs)}
-        counts = {
-            split: group_counts[first] + group_counts[second]
-            for split, (first, second) in assignment.items()
-        }
-
-        # Add the other groups, biggest first, each to the split that needs it most.
-        used = {name for names in assignment.values() for name in names}
-        remaining = sorted(groups.keys() - used)
-        rng.shuffle(remaining)
-        remaining.sort(key=lambda name: len(groups[name]), reverse=True)
-        for name in remaining:
+        # Biggest groups first; groups of the same size come in a random order.
+        rng.shuffle(names)
+        order = sorted(names, key=lambda name: len(groups[name]), reverse=True)
+        assignment = {split: [] for split in RATIOS}
+        counts = {split: Counter() for split in RATIOS}
+        for name in order:
 
             def cost(split):
                 after = split_error(counts[split] + group_counts[name], totals, RATIOS[split])
                 return after - split_error(counts[split], totals, RATIOS[split])
 
-            chosen = min(RATIOS, key=cost)
+            chosen = min(RATIOS, key=cost)  # the split that needs this group most
             assignment[chosen].append(name)
             counts[chosen] += group_counts[name]
 
         error = sum(split_error(counts[s], totals, RATIOS[s]) for s in RATIOS)
-        if error < best_error:
+        both_classes = all(counts[s][label] for s in RATIOS for label in totals)
+        if both_classes and error < best_error:
             best_error, best = error, assignment
-```
 
-| Line | Code | What it does |
-| ---: | --- | --- |
-| 34 | `for _ in range(ATTEMPTS):` | `_` is a name for a loop value we never use. |
-| 35 | `# Give every split one normal and one shoplifting group to begin with.` | Comment. |
-| 36 | `rng.shuffle(normal)` | Shuffle the Normal group names. |
-| 37 | `rng.shuffle(theft)` | Shuffle the Shoplifting group names. |
-| 38 | `pairs = list(zip(normal, theft))` | `zip` pairs them up: (first normal, first theft), (second, second)... |
-| 39 | `rng.shuffle(pairs)` | Shuffle the pairs. |
-| 40 | `assignment = {split: list(pair) for split, pair in zip(RATIOS, pairs)}` | `zip` stops at the shortest list, so the three split names receive the first three pairs. Each split now holds one video of each class. |
-| 41 | `counts = {` | Starts a dictionary of running counts, one per split. |
-| 42 | `split: group_counts[first] + group_counts[second]` | A split's counts = the counts of its two groups added together. |
-| 43 | `for split, (first, second) in assignment.items()` | Loops over the three starting pairs. |
-| 44 | `}` | Ends the dictionary. |
-| 46 | `# Add the other groups, biggest first, each to the split that needs it most.` | Comment. |
-| 47 | `used = {name for names in assignment.values() for name in names}` | A *set* of the group names already placed. |
-| 48 | `remaining = sorted(groups.keys() - used)` | All other group names. Subtracting one set from another leaves what has not been used. |
-| 49 | `rng.shuffle(remaining)` | Shuffle them. |
-| 50 | `remaining.sort(key=lambda name: len(groups[name]), reverse=True)` | Sort biggest first (large groups are hardest to fit). Python's sort keeps the shuffled order among equal sizes. |
-| 51 | `for name in remaining:` | Place the remaining groups one at a time. |
-| 53 | `def cost(split):` | A small function, inside the loop, that says how bad it would be to give this group to `split`. |
-| 54 | `after = split_error(counts[split] + group_counts[name], totals, RATIOS[split])` | The split's error *after* adding the group. |
-| 55 | `return after - split_error(counts[split], totals, RATIOS[split])` | Minus its error *before*. A negative result means adding it helps. |
-| 57 | `chosen = min(RATIOS, key=cost)` | Picks the split name with the smallest cost. |
-| 58 | `assignment[chosen].append(name)` | Adds the group to that split. |
-| 59 | `counts[chosen] += group_counts[name]` | Updates that split's counts. |
-| 61 | `error = sum(split_error(counts[s], totals, RATIOS[s]) for s in RATIOS)` | Total error of this whole attempt. |
-| 62 | `if error < best_error:` | If it beats the best so far... |
-| 63 | `best_error, best = error, assignment` | ...remember its error and its assignment. |
-
-#### assign_groups: the result
-
-```python
     return {
         split: sorted(
             (video for name in names for video in groups[name]), key=lambda v: v["path"]
         )
         for split, names in best.items()
     }
-```
 
-| Line | Code | What it does |
-| ---: | --- | --- |
-| 65 | `return {` | Builds the final dictionary. |
-| 66 | `split: sorted(` | For each split, a sorted list... |
-| 67 | `(video for name in names for video in groups[name]), key=lambda v: v["path"]` | ...of all the videos of all its groups, ordered by path. |
-| 68 | `)` | Ends `sorted(`. |
-| 69 | `for split, names in best.items()` | Loops over the best attempt. |
-| 70 | `}` | Ends the dictionary. |
 
-#### Writing the files
-
-```python
 def write_splits(folder, splits):
     """Write one CSV per split. Mode "x" refuses to overwrite a saved split."""
     for name, videos in splits.items():
@@ -406,23 +303,8 @@ def write_splits(folder, splits):
             writer = csv.DictWriter(file, fieldnames=COLUMNS)
             writer.writeheader()
             writer.writerows(videos)
-```
 
-| Line | Code | What it does |
-| ---: | --- | --- |
-| 73 | `def write_splits(folder, splits):` | Takes an output folder and the result of `assign_groups`. |
-| 74 | `"""Write one CSV per split. Mode "x" refuses to overwrite a saved split."""` | Docstring. |
-| 75 | `for name, videos in splits.items():` | For each split name and its videos... |
-| 76 | `with open(folder / f"{name}.csv", "x", newline="", encoding="utf-8") as file:` | ...create `train.csv`, `val.csv` or `test.csv`. Mode `"x"` raises an error if the file already exists. `with` closes the file automatically. |
-| 77 | `writer = csv.DictWriter(file, fieldnames=COLUMNS)` | A writer that turns dictionaries into CSV rows. |
-| 78 | `writer.writeheader()` | Writes the line `path,label,group`. |
-| 79 | `writer.writerows(videos)` | Writes all the videos. |
 
-#### Running it
-
-`python -m src.make_splits`
-
-```python
 def main():
     """Read splits/groups.csv and write train.csv, val.csv and test.csv."""
     splits = assign_groups(read_split("splits/groups.csv"), seed=42)
@@ -438,15 +320,68 @@ if __name__ == "__main__":
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 82 | `def main():` | Runs when the file is started. |
-| 83 | `"""Read splits/groups.csv and write train.csv, val.csv and test.csv."""` | Docstring. |
-| 84 | `splits = assign_groups(read_split("splits/groups.csv"), seed=42)` | Reads all videos from `groups.csv` and divides them. Seed 42 reproduces the committed files. |
-| 85 | `write_splits(Path("splits"), splits)` | Saves the three files. |
-| 86 | `for name, videos in splits.items():` | For each split... |
-| 87 | `theft = sum(v["label"] == "1" for v in videos)` | ...count its Shoplifting videos... |
-| 88 | `print(f"{name}: {len(videos)} videos ({theft} shoplifting)")` | ...and print a one-line summary. |
-| 91 | `if __name__ == "__main__":` | True only when the file is run directly. |
-| 92 | `main()` | Start. |
+| 1 | `"""Divide the videos into train, validation and test, keeping each group together."""` | Docstring for the file. |
+| 3 | `import csv` | `csv` reads and writes comma-separated files. |
+| 4 | `import random` | `random` provides shuffling. |
+| 5 | `from collections import Counter, defaultdict` | `Counter` counts values. `defaultdict(list)` is a dictionary that creates an empty list the first time a key is used. |
+| 6 | `from pathlib import Path` | `Path` for file paths. |
+| 8 | `from .data import read_split` | Borrows the CSV reader from `data.py`. The dot means "from this same folder". |
+| 10 | `COLUMNS = ("path", "label", "group")` | The three columns of every split file. |
+| 11 | `RATIOS = {"train": 0.70, "val": 0.15, "test": 0.15}` | Target share of each split: 70 %, 15 %, 15 %. |
+| 12 | `ATTEMPTS = 64` | How many random divisions to try before keeping the best. |
+| 15 | `def split_error(counts, totals, ratio):` | `counts` = videos of each class in this split, `totals` = videos of each class overall, `ratio` = the target share. |
+| 16 | `"""How far a split is from its target share of each class (0 is perfect)."""` | Docstring. |
+| 17 | `return sum((counts[label] / total - ratio) ** 2 for label, total in totals.items())` | For each class: (the split's share − target share), squared, then added up. Squaring makes big misses count more and removes the minus sign. Doing it per class keeps both classes balanced. |
+| 20 | `def assign_groups(videos, seed):` | Takes the list of videos (one dictionary each) and a `seed` that fixes the randomness. |
+| 21 | `"""Return {"train": rows, "val": rows, "test": rows} with no group in two splits."""` | Docstring describing the result. |
+| 22 | `groups = defaultdict(list)` | Will map each group name to its videos. |
+| 23 | `for video in videos:` | For every video... |
+| 24 | `groups[video["group"]].append(video)` | ...add it to its group's list. |
+| 25 | `# A group can hold several videos, sometimes of both classes.` | Comment: videos that share footage are one group, whatever their labels. |
+| 26 | `group_counts = {name: Counter(v["label"] for v in rows) for name, rows in groups.items()}` | For each group, count its videos per label. Labels are the text `"0"` or `"1"` because CSV values are text. |
+| 27 | `totals = Counter(v["label"] for v in videos)` | Counts the videos per label in the whole dataset. |
+| 28 | `names = sorted(groups)` | Every group name in a fixed starting order. |
+| 30 | `rng = random.Random(seed)` | A random generator with a fixed seed: it produces the same "random" order every run. |
+| 31 | `best_error = float("inf")` | "Infinity", so the first attempt is always better. |
+| 32 | `for _ in range(ATTEMPTS):` | `_` is a name for a loop value we never use. |
+| 33 | `# Biggest groups first; groups of the same size come in a random order.` | Comment describing the next two lines. |
+| 34 | `rng.shuffle(names)` | Mix the order. |
+| 35 | `order = sorted(names, key=lambda name: len(groups[name]), reverse=True)` | Largest groups first. Sorting keeps the shuffled order among equal sizes. |
+| 36 | `assignment = {split: [] for split in RATIOS}` | Start with three empty splits. |
+| 37 | `counts = {split: Counter() for split in RATIOS}` | Start every class count at 0. |
+| 38 | `for name in order:` | Place one group at a time. |
+| 40 | `def cost(split):` | A small function, inside the loop, that says how bad it would be to give this group to `split`. |
+| 41 | `after = split_error(counts[split] + group_counts[name], totals, RATIOS[split])` | The split's error *after* adding the group. |
+| 42 | `return after - split_error(counts[split], totals, RATIOS[split])` | Minus its error *before*. A negative result means adding it helps. |
+| 44 | `chosen = min(RATIOS, key=cost)  # the split that needs this group most` | Choose the split whose error improves most. |
+| 45 | `assignment[chosen].append(name)` | Adds the group to that split. |
+| 46 | `counts[chosen] += group_counts[name]` | Updates that split's counts. |
+| 48 | `error = sum(split_error(counts[s], totals, RATIOS[s]) for s in RATIOS)` | Total error of this whole attempt. |
+| 49 | `both_classes = all(counts[s][label] for s in RATIOS for label in totals)` | Does every split have at least one video of each class? |
+| 50 | `if both_classes and error < best_error:` | Keep this attempt if it is valid and the closest so far to 70/15/15. |
+| 51 | `best_error, best = error, assignment` | ...remember its error and its assignment. |
+| 53 | `return {` | Builds the final dictionary. |
+| 54 | `split: sorted(` | For each split, a sorted list... |
+| 55 | `(video for name in names for video in groups[name]), key=lambda v: v["path"]` | ...of all the videos of all its groups, ordered by path. |
+| 56 | `)` | Ends `sorted(`. |
+| 57 | `for split, names in best.items()` | Loops over the best attempt. |
+| 58 | `}` | Ends the dictionary. |
+| 61 | `def write_splits(folder, splits):` | Takes an output folder and the result of `assign_groups`. |
+| 62 | `"""Write one CSV per split. Mode "x" refuses to overwrite a saved split."""` | Docstring. |
+| 63 | `for name, videos in splits.items():` | For each split name and its videos... |
+| 64 | `with open(folder / f"{name}.csv", "x", newline="", encoding="utf-8") as file:` | ...create `train.csv`, `val.csv` or `test.csv`. Mode `"x"` raises an error if the file already exists. `with` closes the file automatically. |
+| 65 | `writer = csv.DictWriter(file, fieldnames=COLUMNS)` | A writer that turns dictionaries into CSV rows. |
+| 66 | `writer.writeheader()` | Writes the line `path,label,group`. |
+| 67 | `writer.writerows(videos)` | Writes all the videos. |
+| 70 | `def main():` | Runs when the file is started. |
+| 71 | `"""Read splits/groups.csv and write train.csv, val.csv and test.csv."""` | Docstring. |
+| 72 | `splits = assign_groups(read_split("splits/groups.csv"), seed=42)` | Reads all videos from `groups.csv` and divides them. Seed 42 reproduces the committed files. |
+| 73 | `write_splits(Path("splits"), splits)` | Saves the three files. |
+| 74 | `for name, videos in splits.items():` | For each split... |
+| 75 | `theft = sum(v["label"] == "1" for v in videos)` | ...count its Shoplifting videos... |
+| 76 | `print(f"{name}: {len(videos)} videos ({theft} shoplifting)")` | ...and print a one-line summary. |
+| 79 | `if __name__ == "__main__":` | True only when the file is run directly. |
+| 80 | `main()` | Start. |
 
 ### 4.3 `src/data.py`
 
@@ -1432,12 +1367,12 @@ def validation_result(predictions):
 #### write_results
 
 ```python
-def write_results(output, predictions, metrics):
+def write_results(output, predictions, metrics, name="validation"):
     """Save the metrics as JSON and one CSV row per video."""
     output.mkdir(parents=True, exist_ok=True)
-    (output / "validation_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
+    (output / f"{name}_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
 
-    with open(output / "validation_windows.csv", "w", newline="", encoding="utf-8") as file:
+    with open(output / f"{name}_windows.csv", "w", newline="", encoding="utf-8") as file:
         columns = ["path", "label", "probability", "start_seconds", "end_seconds", "predicted_label"]
         writer = csv.DictWriter(file, fieldnames=columns)
         writer.writeheader()
@@ -1448,11 +1383,11 @@ def write_results(output, predictions, metrics):
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 81 | `def write_results(output, predictions, metrics):` | Takes an output folder, predictions and metrics. |
+| 81 | `def write_results(output, predictions, metrics, name="validation"):` | Define the function that saves results. `name` starts the file names. |
 | 82 | `"""Save the metrics as JSON and one CSV row per video."""` | Docstring. |
 | 83 | `output.mkdir(parents=True, exist_ok=True)` | Creates the folder if needed. |
-| 84 | `(output / "validation_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")` | Writes the metrics to a JSON file. |
-| 86 | `with open(output / "validation_windows.csv", "w", newline="", encoding="utf-8") as file:` | Opens the CSV file for writing. |
+| 84 | `(output / f"{name}_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")` | Write the metrics as JSON, for example `validation_metrics.json` or `test_metrics.json`. |
+| 86 | `with open(output / f"{name}_windows.csv", "w", newline="", encoding="utf-8") as file:` | Open the one-row-per-video table. |
 | 87 | `columns = ["path", "label", "probability", "start_seconds", "end_seconds", "predicted_label"]` | Its column names. |
 | 88 | `writer = csv.DictWriter(file, fieldnames=columns)` | A writer for dictionaries. |
 | 89 | `writer.writeheader()` | Writes the header line. |
@@ -3397,13 +3332,15 @@ if __name__ == "__main__":
 
 ### 4.27 `src/check_overlap.py`
 
-Finds videos in different splits that were cut from the same recording.
+Groups videos that share footage, and reports any overlap between splits.
 
 ```python
-"""Find videos that were cut from the same recording but put in different splits."""
+"""Find videos that were cut from the same recording, and keep them in one split."""
 
 import argparse
+import csv
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
 from pathlib import Path
 
@@ -3415,7 +3352,7 @@ from .data import read_split
 SIZE = (160, 120)  # width, height used to compare frames
 PIXEL_CHANGE = 20  # grey levels (0-255) before a pixel counts as different
 MAX_CHANGED = 0.01  # two frames match if under 1% of their pixels differ
-MIN_SHARED = 0.5  # report a pair if half of the sampled frames match in step
+MIN_SHARED = 0.1  # a pair overlaps if 1 in 10 sampled frames match in step
 STEP = 10  # sample every 10th frame of the first video
 
 
@@ -3452,35 +3389,70 @@ def shared_fraction(first, second):
     return best / len(samples)
 
 
+def shared_pairs(paths, data_root):
+    """Compare every pair of videos and return (first, second, share) for those that overlap."""
+    with ThreadPoolExecutor() as pool:  # several comparisons at once
+        frames = dict(zip(paths, pool.map(lambda path: grey_frames(data_root / path), paths)))
+        digest = {path: hashlib.sha256((data_root / path).read_bytes()).hexdigest() for path in paths}
+
+        def compare(pair):
+            a, b = pair
+            if digest[a] == digest[b]:
+                return a, b, 1.0  # byte-for-byte the same file
+            return a, b, max(shared_fraction(frames[a], frames[b]),
+                             shared_fraction(frames[b], frames[a]))
+
+        results = pool.map(compare, combinations(paths, 2))
+        return [result for result in results if result[2] >= MIN_SHARED]
+
+
+def group_videos(paths, pairs):
+    """Put videos that are linked by shared footage, directly or in a chain, in one group."""
+    parent = {path: path for path in paths}
+
+    def first_of_group(path):
+        while parent[path] != path:
+            path = parent[path]
+        return path
+
+    for a, b, _ in pairs:
+        first, second = sorted((first_of_group(a), first_of_group(b)))
+        parent[second] = first
+    return {path: first_of_group(path).lower() for path in paths}
+
+
+def write_groups(rows, groups):
+    """Save the new group of every video in splits/groups.csv."""
+    with open("splits/groups.csv", "w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=["path", "label", "group"])
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({**row, "group": groups[row["path"]]})
+
+
 def main():
-    """Compare every pair of videos from different splits."""
+    """Report footage shared between splits, or group the videos before splitting."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("data"))
+    parser.add_argument("--write-groups", action="store_true", help="rewrite splits/groups.csv")
     args = parser.parse_args()
 
-    split_of, frames, digest = {}, {}, {}
-    for split in ("train", "val", "test"):
-        for row in read_split(Path("splits") / f"{split}.csv"):
-            path = row["path"]
-            split_of[path] = split
-            frames[path] = grey_frames(args.data_root / path)
-            digest[path] = hashlib.sha256((args.data_root / path).read_bytes()).hexdigest()
+    rows = read_split("splits/groups.csv")
+    paths = [row["path"] for row in rows]
+    pairs = shared_pairs(paths, args.data_root)
 
-    leaked = {}  # (held-out split, earlier split) -> held-out videos seen there
-    for a, b in combinations(split_of, 2):  # a is from the same or an earlier split than b
-        if split_of[a] == split_of[b]:
-            continue
-        identical = digest[a] == digest[b]
-        shared = 1.0 if identical else max(shared_fraction(frames[a], frames[b]),
-                                           shared_fraction(frames[b], frames[a]))
-        if shared >= MIN_SHARED:
-            note = "identical file" if identical else f"{shared:.0%} shared"
-            print(f"{split_of[a]:5} {a}  <->  {split_of[b]:4} {b}  ({note})")
-            leaked.setdefault((split_of[b], split_of[a]), set()).add(b)
+    if args.write_groups:
+        groups = group_videos(paths, pairs)
+        write_groups(rows, groups)
+        print(f"{len(pairs)} overlapping pairs: {len(paths)} videos in {len(set(groups.values()))} groups")
+        return
 
-    for (held_out, seen_in), videos in sorted(leaked.items()):
-        total = sum(split == held_out for split in split_of.values())
-        print(f"{len(videos)} of {total} {held_out} videos share footage with {seen_in}")
+    split_of = {row["path"]: split for split in ("train", "val", "test")
+                for row in read_split(Path("splits") / f"{split}.csv")}
+    leaks = [(a, b, share) for a, b, share in pairs if split_of[a] != split_of[b]]
+    for a, b, share in leaks:
+        print(f"{split_of[a]:5} {a}  <->  {split_of[b]:5} {b}  ({share:.0%} shared)")
+    print(f"{len(leaks)} overlapping pairs cross a split border")
 
 
 if __name__ == "__main__":
@@ -3489,76 +3461,103 @@ if __name__ == "__main__":
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 1 | `"""Find videos that were cut from the same recording but put in different splits."""` | Docstring. |
+| 1 | `"""Find videos that were cut from the same recording, and keep them in one split."""` | Docstring. |
 | 3 | `import argparse` | Read command-line options. |
-| 4 | `import hashlib` | `hashlib` fingerprints a file to find exact copies. |
-| 5 | `from itertools import combinations` | `combinations` lists every pair once. |
-| 6 | `from pathlib import Path` | Import paths. |
-| 8 | `import cv2` | OpenCV reads videos. |
-| 9 | `import numpy as np` | NumPy compares frames. |
-| 11 | `from .data import read_split` | The project's split reader. |
-| 13 | `SIZE = (160, 120)  # width, height used to compare frames` | Frames are compared at 160 x 120. |
-| 14 | `PIXEL_CHANGE = 20  # grey levels (0-255) before a pixel counts as different` | How different a grey value must be to count. |
-| 15 | `MAX_CHANGED = 0.01  # two frames match if under 1% of their pixels differ` | Two frames match if fewer than 1% of pixels differ. |
-| 16 | `MIN_SHARED = 0.5  # report a pair if half of the sampled frames match in step` | Report a pair when at least half the samples match in step. |
-| 17 | `STEP = 10  # sample every 10th frame of the first video` | Check every 10th frame. |
-| 20 | `def grey_frames(path):` | Define the video reader. |
-| 21 | `"""Return every frame of a video, small and grey, shape (frames, 120, 160)."""` | Docstring. |
-| 22 | `capture = cv2.VideoCapture(str(path))` | Open the video. |
-| 23 | `frames = []` | Collect frames here. |
-| 24 | `while True:` | Keep reading. |
-| 25 | `ok, frame = capture.read()` | Get the next frame. |
-| 26 | `if not ok:` | Stop at the end. |
-| 27 | `break` | Leave the loop. |
-| 28 | `frames.append(cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), SIZE))` | Make it grey and small, to save memory. |
-| 29 | `capture.release()` | Close the video. |
-| 30 | `if not frames:` | Nothing read? |
-| 31 | `raise ValueError(f"could not read video: {path}")` | Fail loudly. |
-| 32 | `return np.stack(frames)` | Return one array of all frames. |
-| 35 | `def shared_fraction(first, second):` | Define the comparison of two videos. |
-| 36 | `"""Return how much of `first` also appears in `second` at one steady time shift."""` | Docstring. |
-| 37 | `rough = second[:, ::4, ::4].reshape(len(second), -1).astype(np.int16)` | An even smaller copy of the second video, for a quick search. |
-| 38 | `samples = range(0, len(first), STEP)` | The frames of the first video to test. |
-| 39 | `shifts = []` | Time shifts of the matching frames. |
-| 40 | `for index in samples:` | Go through the samples. |
-| 41 | `small = first[index, ::4, ::4].ravel().astype(np.int16)` | Shrink the sampled frame the same way. |
-| 42 | `nearest = int(np.abs(rough - small).mean(axis=1).argmin())  # quick search` | Find the most similar frame in the other video. |
-| 43 | `difference = np.abs(first[index].astype(np.int16) - second[nearest])` | Measure the difference at 160 x 120. |
-| 44 | `if (difference > PIXEL_CHANGE).mean() < MAX_CHANGED:  # careful check` | Do nearly all pixels agree? |
-| 45 | `shifts.append(nearest - index)` | Remember how far apart in time the two frames are. |
-| 46 | `if not shifts:` | Did nothing match? |
-| 47 | `return 0.0` | Then nothing is shared. |
-| 48 | `# Real shared footage matches at the same time shift again and again.` | Comment: why the time shift matters. |
-| 49 | `best = max(sum(abs(shift - other) <= 2 for shift in shifts) for other in shifts)` | Count the matches that agree on one shift, within 2 frames. |
-| 50 | `return best / len(samples)` | Return them as a share of all samples. |
-| 53 | `def main():` | Define the program's main function. |
-| 54 | `"""Compare every pair of videos from different splits."""` | Docstring. |
-| 55 | `parser = argparse.ArgumentParser(description=__doc__)` | Set up option reading. |
-| 56 | `parser.add_argument("--data-root", type=Path, default=Path("data"))` | Where the videos are. |
-| 57 | `args = parser.parse_args()` | Read the options. |
-| 59 | `split_of, frames, digest = {}, {}, {}` | Three tables: split, frames and fingerprint of each video. |
-| 60 | `for split in ("train", "val", "test"):` | Go through the splits in order. |
-| 61 | `for row in read_split(Path("splits") / f"{split}.csv"):` | Go through its videos. |
-| 62 | `path = row["path"]` | The video's path. |
-| 63 | `split_of[path] = split` | Remember its split. |
-| 64 | `frames[path] = grey_frames(args.data_root / path)` | Read its frames. |
-| 65 | `digest[path] = hashlib.sha256((args.data_root / path).read_bytes()).hexdigest()` | Fingerprint the file. |
-| 67 | `leaked = {}  # (held-out split, earlier split) -> held-out videos seen there` | Collect the affected videos for the summary. |
-| 68 | `for a, b in combinations(split_of, 2):  # a is from the same or an earlier split than b` | Look at every pair. |
-| 69 | `if split_of[a] == split_of[b]:` | Is it within one split? |
-| 70 | `continue` | Then it cannot leak; skip it. |
-| 71 | `identical = digest[a] == digest[b]` | Are the two files byte-for-byte the same? |
-| 72 | `shared = 1.0 if identical else max(shared_fraction(frames[a], frames[b]),` | Otherwise compare both ways and keep the larger share. |
-| 73 | `shared_fraction(frames[b], frames[a]))` | The second half of that comparison. |
-| 74 | `if shared >= MIN_SHARED:` | Is enough footage shared? |
-| 75 | `note = "identical file" if identical else f"{shared:.0%} shared"` | Describe how. |
-| 76 | `print(f"{split_of[a]:5} {a}  <->  {split_of[b]:4} {b}  ({note})")` | Print the pair. |
-| 77 | `leaked.setdefault((split_of[b], split_of[a]), set()).add(b)` | Count the later video once. |
-| 79 | `for (held_out, seen_in), videos in sorted(leaked.items()):` | Go through the summaries. |
-| 80 | `total = sum(split == held_out for split in split_of.values())` | Count the videos in that split. |
-| 81 | `print(f"{len(videos)} of {total} {held_out} videos share footage with {seen_in}")` | Print the result. |
-| 84 | `if __name__ == "__main__":` | Run only when started as a program. |
-| 85 | `main()` | Start it. |
+| 4 | `import csv` | Write the group table. |
+| 5 | `import hashlib` | `hashlib` fingerprints a file to find exact copies. |
+| 6 | `from concurrent.futures import ThreadPoolExecutor` | Run several comparisons at once. |
+| 7 | `from itertools import combinations` | `combinations` lists every pair once. |
+| 8 | `from pathlib import Path` | Import paths. |
+| 10 | `import cv2` | OpenCV reads videos. |
+| 11 | `import numpy as np` | NumPy compares frames. |
+| 13 | `from .data import read_split` | The project's split reader. |
+| 15 | `SIZE = (160, 120)  # width, height used to compare frames` | Frames are compared at 160 x 120. |
+| 16 | `PIXEL_CHANGE = 20  # grey levels (0-255) before a pixel counts as different` | How different a grey value must be to count. |
+| 17 | `MAX_CHANGED = 0.01  # two frames match if under 1% of their pixels differ` | Two frames match if fewer than 1% of pixels differ. |
+| 18 | `MIN_SHARED = 0.1  # a pair overlaps if 1 in 10 sampled frames match in step` | Report a pair when at least 10% of the samples match in step. |
+| 19 | `STEP = 10  # sample every 10th frame of the first video` | Check every 10th frame. |
+| 22 | `def grey_frames(path):` | Define the video reader. |
+| 23 | `"""Return every frame of a video, small and grey, shape (frames, 120, 160)."""` | Docstring. |
+| 24 | `capture = cv2.VideoCapture(str(path))` | Open the video. |
+| 25 | `frames = []` | Collect frames here. |
+| 26 | `while True:` | Keep reading. |
+| 27 | `ok, frame = capture.read()` | Get the next frame. |
+| 28 | `if not ok:` | Stop at the end. |
+| 29 | `break` | Leave the loop. |
+| 30 | `frames.append(cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), SIZE))` | Make it grey and small, to save memory. |
+| 31 | `capture.release()` | Close the video. |
+| 32 | `if not frames:` | Nothing read? |
+| 33 | `raise ValueError(f"could not read video: {path}")` | Fail loudly. |
+| 34 | `return np.stack(frames)` | Return one array of all frames. |
+| 37 | `def shared_fraction(first, second):` | Define the comparison of two videos. |
+| 38 | `"""Return how much of `first` also appears in `second` at one steady time shift."""` | Docstring. |
+| 39 | `rough = second[:, ::4, ::4].reshape(len(second), -1).astype(np.int16)` | An even smaller copy of the second video, for a quick search. |
+| 40 | `samples = range(0, len(first), STEP)` | The frames of the first video to test. |
+| 41 | `shifts = []` | Time shifts of the matching frames. |
+| 42 | `for index in samples:` | Go through the samples. |
+| 43 | `small = first[index, ::4, ::4].ravel().astype(np.int16)` | Shrink the sampled frame the same way. |
+| 44 | `nearest = int(np.abs(rough - small).mean(axis=1).argmin())  # quick search` | Find the most similar frame in the other video. |
+| 45 | `difference = np.abs(first[index].astype(np.int16) - second[nearest])` | Measure the difference at 160 x 120. |
+| 46 | `if (difference > PIXEL_CHANGE).mean() < MAX_CHANGED:  # careful check` | Do nearly all pixels agree? |
+| 47 | `shifts.append(nearest - index)` | Remember how far apart in time the two frames are. |
+| 48 | `if not shifts:` | Did nothing match? |
+| 49 | `return 0.0` | Then nothing is shared. |
+| 50 | `# Real shared footage matches at the same time shift again and again.` | Comment: why the time shift matters. |
+| 51 | `best = max(sum(abs(shift - other) <= 2 for shift in shifts) for other in shifts)` | Count the matches that agree on one shift, within 2 frames. |
+| 52 | `return best / len(samples)` | Return them as a share of all samples. |
+| 55 | `def shared_pairs(paths, data_root):` | Define the comparison of every pair. |
+| 56 | `"""Compare every pair of videos and return (first, second, share) for those that overlap."""` | Docstring. |
+| 57 | `with ThreadPoolExecutor() as pool:  # several comparisons at once` | Start a group of worker threads. |
+| 58 | `frames = dict(zip(paths, pool.map(lambda path: grey_frames(data_root / path), paths)))` | Read every video's frames. |
+| 59 | `digest = {path: hashlib.sha256((data_root / path).read_bytes()).hexdigest() for path in paths}` | Fingerprint every file. |
+| 61 | `def compare(pair):` | Define the comparison of one pair. |
+| 62 | `a, b = pair` | The two videos. |
+| 63 | `if digest[a] == digest[b]:` | Are the files byte-for-byte the same? |
+| 64 | `return a, b, 1.0  # byte-for-byte the same file` | Then everything is shared. |
+| 65 | `return a, b, max(shared_fraction(frames[a], frames[b]),` | Otherwise compare both ways and keep the larger share. |
+| 66 | `shared_fraction(frames[b], frames[a]))` | The second half of that comparison. |
+| 68 | `results = pool.map(compare, combinations(paths, 2))` | Compare every pair once. |
+| 69 | `return [result for result in results if result[2] >= MIN_SHARED]` | Keep the pairs that share enough. |
+| 72 | `def group_videos(paths, pairs):` | Define the grouping. |
+| 73 | `"""Put videos that are linked by shared footage, directly or in a chain, in one group."""` | Docstring. |
+| 74 | `parent = {path: path for path in paths}` | At first every video leads only to itself. |
+| 76 | `def first_of_group(path):` | Define how to find the video that names a group. |
+| 77 | `while parent[path] != path:` | Follow the links. |
+| 78 | `path = parent[path]` | Move one link up. |
+| 79 | `return path` | This is the group's first video. |
+| 81 | `for a, b, _ in pairs:` | Go through the overlapping pairs. |
+| 82 | `first, second = sorted((first_of_group(a), first_of_group(b)))` | Find the two groups' names, in alphabetical order. |
+| 83 | `parent[second] = first` | Join the second group to the first. |
+| 84 | `return {path: first_of_group(path).lower() for path in paths}` | Give every video its group name. |
+| 87 | `def write_groups(rows, groups):` | Define the writer of the group table. |
+| 88 | `"""Save the new group of every video in splits/groups.csv."""` | Docstring. |
+| 89 | `with open("splits/groups.csv", "w", newline="", encoding="utf-8") as file:` | Replace the group table. |
+| 90 | `writer = csv.DictWriter(file, fieldnames=["path", "label", "group"])` | Set its three columns. |
+| 91 | `writer.writeheader()` | Write the column names. |
+| 92 | `for row in rows:` | Go through the videos. |
+| 93 | `writer.writerow({**row, "group": groups[row["path"]]})` | Write the video with its new group. |
+| 96 | `def main():` | Define the program's main function. |
+| 97 | `"""Report footage shared between splits, or group the videos before splitting."""` | Docstring. |
+| 98 | `parser = argparse.ArgumentParser(description=__doc__)` | Set up option reading. |
+| 99 | `parser.add_argument("--data-root", type=Path, default=Path("data"))` | Where the videos are. |
+| 100 | `parser.add_argument("--write-groups", action="store_true", help="rewrite splits/groups.csv")` | Ask for new groups instead of a report. |
+| 101 | `args = parser.parse_args()` | Read the options. |
+| 103 | `rows = read_split("splits/groups.csv")` | Read the list of all videos. |
+| 104 | `paths = [row["path"] for row in rows]` | Their paths. |
+| 105 | `pairs = shared_pairs(paths, args.data_root)` | Find all overlaps. |
+| 107 | `if args.write_groups:` | Grouping mode? |
+| 108 | `groups = group_videos(paths, pairs)` | Build the groups. |
+| 109 | `write_groups(rows, groups)` | Save them. |
+| 110 | `print(f"{len(pairs)} overlapping pairs: {len(paths)} videos in {len(set(groups.values()))} groups")` | Print the totals. |
+| 111 | `return` | Stop here in grouping mode. |
+| 113 | `split_of = {row["path"]: split for split in ("train", "val", "test")` | Look up which split each video is in. |
+| 114 | `for row in read_split(Path("splits") / f"{split}.csv")}` | The second half of that table. |
+| 115 | `leaks = [(a, b, share) for a, b, share in pairs if split_of[a] != split_of[b]]` | An overlap between two splits is a leak. |
+| 116 | `for a, b, share in leaks:` | Go through the leaks. |
+| 117 | `print(f"{split_of[a]:5} {a}  <->  {split_of[b]:5} {b}  ({share:.0%} shared)")` | Print each one. |
+| 118 | `print(f"{len(leaks)} overlapping pairs cross a split border")` | Print how many; it should be 0. |
+| 121 | `if __name__ == "__main__":` | Run only when started as a program. |
+| 122 | `main()` | Start it. |
 
 ### 4.28 `tests/test_analysis.py`
 
@@ -3568,12 +3567,14 @@ Tests for the Phase 7 code and the overlap check.
 """Checks for the error list, Grad-CAM and the demo windows. No dataset needed."""
 
 import numpy as np
+import pytest
 import torch
 from torch import nn
 
-from src.check_overlap import shared_fraction
+from src.check_overlap import group_videos, shared_fraction
 from src.demo import frame_scores, sliding_windows
 from src.errors import find_errors
+from src.final_run import run_split
 from src.gradcam import grad_cam
 
 
@@ -3621,50 +3622,171 @@ def test_shared_footage_is_found_even_when_cut_at_a_different_time():
     other = random.integers(0, 256, (60, 120, 160), dtype=np.uint8)
     assert shared_fraction(recording[:60], recording[20:]) > 0.6
     assert shared_fraction(recording[:60], other) == 0.0
+
+
+def test_videos_linked_in_a_chain_share_one_group():
+    pairs = [("B", "C", 0.9), ("A", "B", 0.6)]
+    assert group_videos(["A", "B", "C", "D"], pairs) == {"A": "a", "B": "a", "C": "a", "D": "d"}
+
+
+def test_final_run_refuses_to_overwrite_an_earlier_one(tmp_path):
+    (tmp_path / "final-val").mkdir()
+    with pytest.raises(SystemExit):
+        run_split(tmp_path / "best.pt", "val", tmp_path)
 ```
 
 | Line | Code | What it does |
 | ---: | --- | --- |
 | 1 | `"""Checks for the error list, Grad-CAM and the demo windows. No dataset needed."""` | Docstring. |
 | 3 | `import numpy as np` | NumPy makes fake frames. |
-| 4 | `import torch` | PyTorch. |
-| 5 | `from torch import nn` | Network building blocks. |
-| 7 | `from src.check_overlap import shared_fraction` | The overlap comparison. |
-| 8 | `from src.demo import frame_scores, sliding_windows` | The demo's window functions. |
-| 9 | `from src.errors import find_errors` | The mistake finder. |
-| 10 | `from src.gradcam import grad_cam` | Grad-CAM. |
-| 13 | `class TinyModel(nn.Module):` | A tiny stand-in model, so no pretrained weights are needed. |
-| 14 | `"""A frozen one-layer stand-in with the same layer4 and fc names as R3D-18."""` | Docstring. |
-| 16 | `def __init__(self):` | Its setup. |
-| 17 | `super().__init__()` | Start as any PyTorch module does. |
-| 18 | `self.layer4 = nn.Conv3d(3, 4, 3, stride=2, padding=1)` | One 3D convolution playing the role of `layer4`. |
-| 19 | `self.fc = nn.Linear(4, 2)` | The two-class head. |
-| 20 | `for parameter in self.parameters():` | Go through the weights. |
-| 21 | `parameter.requires_grad = False` | Freeze them, like the real encoder. |
-| 23 | `def forward(self, batch):` | How data flows through it. |
-| 24 | `return self.fc(self.layer4(batch).mean(dim=(2, 3, 4)))` | Convolve, average, classify. |
-| 27 | `def test_find_errors_separates_false_alarms_from_misses():` | Test the mistake finder. |
-| 28 | `rows = [{"label": label, "predicted_label": predicted}` | Make four rows, one per outcome. |
-| 29 | `for label, predicted in (("0", "1"), ("1", "0"), ("1", "1"), ("0", "0"))]` | The four combinations of label and prediction. |
-| 30 | `false_alarms, missed = find_errors(rows)` | Run the function. |
-| 31 | `assert false_alarms == [rows[0]]` | The flagged Normal video is a false alarm. |
-| 32 | `assert missed == [rows[1]]` | The unflagged Shoplifting video is a miss. |
-| 35 | `def test_grad_cam_matches_the_clip_size_even_with_a_frozen_model():` | Test Grad-CAM on a frozen model. |
-| 36 | `torch.manual_seed(0)` | Make the random numbers repeatable. |
-| 37 | `heat = grad_cam(TinyModel(), torch.rand(3, 16, 32, 32))` | Compute a heat map. |
-| 38 | `assert heat.shape == (16, 32, 32)` | It has the clip's frames, height and width. |
-| 39 | `assert 0 <= heat.min() and heat.max() <= 1` | Its values stay between 0 and 1. |
-| 42 | `def test_sliding_windows_overlap_and_reach_the_end():` | Test the windows. |
-| 43 | `assert sliding_windows(95, 30, 1.0) == [(0, 60), (30, 90), (35, 95)]` | The last window is added so frame 95 is covered. |
-| 44 | `assert sliding_windows(40, 30, 1.0) == [(0, 40)]` | A short video is one window. |
-| 47 | `def test_each_frame_takes_the_highest_covering_score():` | Test the per-frame scores. |
-| 48 | `assert frame_scores(4, [(0, 3), (1, 4)], [0.2, 0.9]) == [0.2, 0.9, 0.9, 0.9]` | Overlaps take the higher score. |
-| 51 | `def test_shared_footage_is_found_even_when_cut_at_a_different_time():` | Test the overlap check. |
-| 52 | `random = np.random.default_rng(0)` | A seeded random generator. |
-| 53 | `recording = random.integers(0, 256, (80, 120, 160), dtype=np.uint8)` | An invented recording of 80 noise frames. |
-| 54 | `other = random.integers(0, 256, (60, 120, 160), dtype=np.uint8)` | An unrelated one. |
-| 55 | `assert shared_fraction(recording[:60], recording[20:]) > 0.6` | Two cuts from one recording are recognised. |
-| 56 | `assert shared_fraction(recording[:60], other) == 0.0` | Unrelated footage is not. |
+| 4 | `import pytest` | The testing tool. |
+| 5 | `import torch` | PyTorch. |
+| 6 | `from torch import nn` | Network building blocks. |
+| 8 | `from src.check_overlap import group_videos, shared_fraction` | The grouping and overlap comparison. |
+| 9 | `from src.demo import frame_scores, sliding_windows` | The demo's window functions. |
+| 10 | `from src.errors import find_errors` | The mistake finder. |
+| 11 | `from src.final_run import run_split` | The final test runner. |
+| 12 | `from src.gradcam import grad_cam` | Grad-CAM. |
+| 15 | `class TinyModel(nn.Module):` | A tiny stand-in model, so no pretrained weights are needed. |
+| 16 | `"""A frozen one-layer stand-in with the same layer4 and fc names as R3D-18."""` | Docstring. |
+| 18 | `def __init__(self):` | Its setup. |
+| 19 | `super().__init__()` | Start as any PyTorch module does. |
+| 20 | `self.layer4 = nn.Conv3d(3, 4, 3, stride=2, padding=1)` | One 3D convolution playing the role of `layer4`. |
+| 21 | `self.fc = nn.Linear(4, 2)` | The two-class head. |
+| 22 | `for parameter in self.parameters():` | Go through the weights. |
+| 23 | `parameter.requires_grad = False` | Freeze them, like the real encoder. |
+| 25 | `def forward(self, batch):` | How data flows through it. |
+| 26 | `return self.fc(self.layer4(batch).mean(dim=(2, 3, 4)))` | Convolve, average, classify. |
+| 29 | `def test_find_errors_separates_false_alarms_from_misses():` | Test the mistake finder. |
+| 30 | `rows = [{"label": label, "predicted_label": predicted}` | Make four rows, one per outcome. |
+| 31 | `for label, predicted in (("0", "1"), ("1", "0"), ("1", "1"), ("0", "0"))]` | The four combinations of label and prediction. |
+| 32 | `false_alarms, missed = find_errors(rows)` | Run the function. |
+| 33 | `assert false_alarms == [rows[0]]` | The flagged Normal video is a false alarm. |
+| 34 | `assert missed == [rows[1]]` | The unflagged Shoplifting video is a miss. |
+| 37 | `def test_grad_cam_matches_the_clip_size_even_with_a_frozen_model():` | Test Grad-CAM on a frozen model. |
+| 38 | `torch.manual_seed(0)` | Make the random numbers repeatable. |
+| 39 | `heat = grad_cam(TinyModel(), torch.rand(3, 16, 32, 32))` | Compute a heat map. |
+| 40 | `assert heat.shape == (16, 32, 32)` | It has the clip's frames, height and width. |
+| 41 | `assert 0 <= heat.min() and heat.max() <= 1` | Its values stay between 0 and 1. |
+| 44 | `def test_sliding_windows_overlap_and_reach_the_end():` | Test the windows. |
+| 45 | `assert sliding_windows(95, 30, 1.0) == [(0, 60), (30, 90), (35, 95)]` | The last window is added so frame 95 is covered. |
+| 46 | `assert sliding_windows(40, 30, 1.0) == [(0, 40)]` | A short video is one window. |
+| 49 | `def test_each_frame_takes_the_highest_covering_score():` | Test the per-frame scores. |
+| 50 | `assert frame_scores(4, [(0, 3), (1, 4)], [0.2, 0.9]) == [0.2, 0.9, 0.9, 0.9]` | Overlaps take the higher score. |
+| 53 | `def test_shared_footage_is_found_even_when_cut_at_a_different_time():` | Test the overlap check. |
+| 54 | `random = np.random.default_rng(0)` | A seeded random generator. |
+| 55 | `recording = random.integers(0, 256, (80, 120, 160), dtype=np.uint8)` | An invented recording of 80 noise frames. |
+| 56 | `other = random.integers(0, 256, (60, 120, 160), dtype=np.uint8)` | An unrelated one. |
+| 57 | `assert shared_fraction(recording[:60], recording[20:]) > 0.6` | Two cuts from one recording are recognised. |
+| 58 | `assert shared_fraction(recording[:60], other) == 0.0` | Unrelated footage is not. |
+| 61 | `def test_videos_linked_in_a_chain_share_one_group():` | Test the grouping. |
+| 62 | `pairs = [("B", "C", 0.9), ("A", "B", 0.6)]` | B overlaps C, and A overlaps B. |
+| 63 | `assert group_videos(["A", "B", "C", "D"], pairs) == {"A": "a", "B": "a", "C": "a", "D": "d"}` | A, B and C form one group; D stays alone. |
+| 66 | `def test_final_run_refuses_to_overwrite_an_earlier_one(tmp_path):` | Test the one-run guard. |
+| 67 | `(tmp_path / "final-val").mkdir()` | Pretend an earlier run exists. |
+| 68 | `with pytest.raises(SystemExit):` | The program must stop. |
+| 69 | `run_split(tmp_path / "best.pt", "val", tmp_path)` | Try to run again. |
+
+### 4.29 `src/final_run.py`
+
+The one-time test run. `--split val` rehearses it.
+
+```python
+"""Score the test videos once with the chosen model and its validation threshold."""
+
+import argparse
+import json
+from pathlib import Path
+
+import torch
+
+from .data import clip_windows, read_split
+from .demo import TOLERANCE, score_windows
+from .evaluate import Prediction, video_metrics, write_results
+from .model import load_trained_model
+
+
+def run_split(checkpoint, split, data_root):
+    """Score one split with a saved model. Refuse to overwrite an earlier run."""
+    output = checkpoint.parent / f"final-{split}"
+    if output.exists():
+        raise SystemExit(f"{output} already exists. The test set is run once.")
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model, threshold = load_trained_model(checkpoint, device)
+
+    predictions = []
+    for row in read_split(f"splits/{split}.csv"):
+        path = data_root / row["path"]
+        fps, windows = clip_windows(path)
+        probabilities = score_windows(model, path, windows, device)
+        best = max(range(len(windows)), key=probabilities.__getitem__)
+        start, end = windows[best]
+        predictions.append(Prediction(row["path"], int(row["label"]), probabilities[best],
+                                      start / fps, end / fps))
+
+    # The threshold comes from validation and is not tuned again.
+    metrics = video_metrics(predictions, threshold - TOLERANCE)
+    write_results(output, predictions, metrics, name=split)
+    return metrics
+
+
+def main():
+    """Read the settings and report the result."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--split", choices=("val", "test"), required=True,
+                        help="use val to rehearse; use test once, for the final number")
+    parser.add_argument("--data-root", type=Path, default=Path("data"))
+    args = parser.parse_args()
+    print(json.dumps(run_split(args.checkpoint, args.split, args.data_root), indent=2))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `"""Score the test videos once with the chosen model and its validation threshold."""` | Docstring. |
+| 3 | `import argparse` | Read command-line options. |
+| 4 | `import json` | Print the metrics as JSON. |
+| 5 | `from pathlib import Path` | Import paths. |
+| 7 | `import torch` | PyTorch. |
+| 9 | `from .data import clip_windows, read_split` | The video windows and the split reader. |
+| 10 | `from .demo import TOLERANCE, score_windows` | The rounding tolerance and the window scorer from the demo. |
+| 11 | `from .evaluate import Prediction, video_metrics, write_results` | The result record, metrics and result writer. |
+| 12 | `from .model import load_trained_model` | The loader for a trained checkpoint. |
+| 15 | `def run_split(checkpoint, split, data_root):` | Define the run over one split. |
+| 16 | `"""Score one split with a saved model. Refuse to overwrite an earlier run."""` | Docstring. |
+| 17 | `output = checkpoint.parent / f"final-{split}"` | Results go next to the model, in `final-val` or `final-test`. |
+| 18 | `if output.exists():` | Was this split already run? |
+| 19 | `raise SystemExit(f"{output} already exists. The test set is run once.")` | Stop, so the test result cannot be replaced by another try. |
+| 20 | `device = "cuda" if torch.cuda.is_available() else "cpu"` | Use the GPU if there is one. |
+| 21 | `model, threshold = load_trained_model(checkpoint, device)` | Load the model and its validation threshold. |
+| 23 | `predictions = []` | Collect one prediction per video. |
+| 24 | `for row in read_split(f"splits/{split}.csv"):` | Go through the split. |
+| 25 | `path = data_root / row["path"]` | The video file. |
+| 26 | `fps, windows = clip_windows(path)` | The same windows used in validation. |
+| 27 | `probabilities = score_windows(model, path, windows, device)` | Score every window. |
+| 28 | `best = max(range(len(windows)), key=probabilities.__getitem__)` | Find the highest one. |
+| 29 | `start, end = windows[best]` | Its time in frames. |
+| 30 | `predictions.append(Prediction(row["path"], int(row["label"]), probabilities[best],` | Record the video's result. |
+| 31 | `start / fps, end / fps))` | The second half of that record: the window in seconds. |
+| 33 | `# The threshold comes from validation and is not tuned again.` | Comment: the threshold is fixed. |
+| 34 | `metrics = video_metrics(predictions, threshold - TOLERANCE)` | Measure the results. The tolerance covers GPU rounding. |
+| 35 | `write_results(output, predictions, metrics, name=split)` | Save the metrics and the per-video table. |
+| 36 | `return metrics` | Return the metrics. |
+| 39 | `def main():` | Define the program's main function. |
+| 40 | `"""Read the settings and report the result."""` | Docstring. |
+| 41 | `parser = argparse.ArgumentParser(description=__doc__)` | Set up option reading. |
+| 42 | `parser.add_argument("--checkpoint", type=Path, required=True)` | Which model; you must choose it. |
+| 43 | `parser.add_argument("--split", choices=("val", "test"), required=True,` | Which split; you must name it, so the test set is never run by accident. |
+| 44 | `help="use val to rehearse; use test once, for the final number")` | The second half of that option: its help text. |
+| 45 | `parser.add_argument("--data-root", type=Path, default=Path("data"))` | Where the videos are. |
+| 46 | `args = parser.parse_args()` | Read the options. |
+| 47 | `print(json.dumps(run_split(args.checkpoint, args.split, args.data_root), indent=2))` | Run and print. |
+| 50 | `if __name__ == "__main__":` | Run only when started as a program. |
+| 51 | `main()` | Start it. |
 
 ## 5. Concepts
 
@@ -3713,7 +3835,7 @@ def test_shared_footage_is_found_even_when_cut_at_a_different_time():
 
 **What is the weakness of max pooling?** One strange clip in a normal video causes a false alarm.
 
-**Why are splits made per video?** Clips of one video look alike. Splitting them would leak answers into validation.
+**Why are some videos grouped?** Many files are overlapping cuts of one recording. Splitting those would leak answers into validation and test, so all of them share one group (`check_overlap.py`).
 
 **Is the validation score trustworthy?** It is optimistic: the same videos chose the epoch and the threshold. The untouched test set gives the honest number.
 
