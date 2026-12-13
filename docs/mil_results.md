@@ -11,6 +11,9 @@ current validation results for all three models are in
 | F1 | 0.857 | 0.765 | 0.929 |
 | ROC-AUC | 0.862 | 0.653 | 0.913 |
 
+The chosen model, fine-tuned R3D-18, scored F1 0.833 on the test set: see
+[test_results.md](test_results.md).
+
 ## Earlier results on the first splits (do not quote)
 
 > Everything below used splits in which footage was shared between training,
