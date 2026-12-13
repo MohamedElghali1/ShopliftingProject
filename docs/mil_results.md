@@ -91,3 +91,27 @@ python -m src.evaluate --model resnet18
 
 The baseline stopped after epoch 9, and evaluating its saved best checkpoint
 reproduced the validation metrics. Its outputs are in `data/mil-resnet18/`.
+
+## Stage 2 CPU pilot
+
+I ran one Stage 2 epoch on the real train and validation videos while preparing
+the Kaggle run. It started from the Stage 1 head and used the same video
+labels. `layer4` trained at 0.0001 and the head at 0.001, with BatchNorm
+running statistics held fixed. Validation selected epoch 1 and threshold 0.5705.
+
+```powershell
+python -m src.finetune --epochs 1 --output data/mil-r3d18-stage2-cpu
+```
+
+| Validation metric | Frozen R3D-18 | Frozen 2D ResNet-18 | Stage 2 CPU, one epoch |
+| --- | ---: | ---: | ---: |
+| Shoplifting precision | 0.824 | 0.786 | 0.636 (14/22) |
+| Shoplifting recall | 1.000 | 0.786 | 1.000 (14/14) |
+| Shoplifting F1 | 0.903 | 0.786 | 0.778 |
+| ROC-AUC | 0.867 | 0.781 | 0.786 |
+| Selected threshold | 0.4691 | 0.3414 | 0.5705 |
+
+The Stage 2 confusion matrix was `[[6, 8], [0, 14]]` on 28 validation videos.
+The pilot matched frozen R3D-18's recall and flagged five additional Normal
+videos. The full Kaggle run will show whether longer fine-tuning improves
+validation performance. The final test run is still pending.
