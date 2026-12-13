@@ -5,8 +5,15 @@ import torch
 from torch import nn
 
 from src.evaluate import choose_threshold, predict_videos, video_metrics
-from src.mil import VideoBag, bag_scores
+from src.mil import VideoBag, bag_scores, encode_batch
 from src.train import check_no_leakage, train_epoch
+
+
+def test_resnet_averages_each_clips_frame_features():
+    clips = torch.arange(12.0).reshape(2, 3, 2, 1, 1)
+    model = nn.Flatten()
+    features = encode_batch(model, clips, "resnet18")
+    torch.testing.assert_close(features, torch.tensor([[0.5, 2.5, 4.5], [6.5, 8.5, 10.5]]))
 
 
 def test_each_video_gets_the_score_of_its_best_clip():

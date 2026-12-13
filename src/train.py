@@ -1,4 +1,4 @@
-"""Train the last layer on video labels, using frozen R3D-18 clip features."""
+"""Train the last layer on video labels, using frozen clip features."""
 
 import argparse
 import json
@@ -77,7 +77,7 @@ def fit_head(train_bags, val_bags, args):
             epochs_without_improvement = 0
             torch.save(
                 {"head": head.state_dict(), "threshold": threshold,
-                 "settings": {"seed": args.seed}, "epoch": epoch},
+                 "settings": {"seed": args.seed, "model": args.model}, "epoch": epoch},
                 args.output / "best.pt",
             )
         else:
@@ -99,7 +99,8 @@ def main():
     """Read the settings, get the features, and train."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("data"))
-    parser.add_argument("--output", type=Path, default=Path("data/mil-r3d18"))
+    parser.add_argument("--model", choices=("r3d18", "resnet18"), default="r3d18")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--batch-size", type=int, default=8, help="videos per training step")
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--patience", type=int, default=8)
@@ -107,15 +108,20 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     args = parser.parse_args()
+    args.output = args.output or Path(f"data/mil-{args.model}")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     train_csv = Path("splits/train.csv")
     val_csv = Path("splits/val.csv")
     check_no_leakage(train_csv, val_csv)
     train_bags = load_bags(
-        args.data_root, train_csv, args.output / "train-features.pt", device, args.seed, training=True
+        args.data_root, train_csv, args.output / "train-features.pt", device, args.seed,
+        training=True, model_name=args.model,
     )
-    val_bags = load_bags(args.data_root, val_csv, args.output / "val-features.pt", device, args.seed)
+    val_bags = load_bags(
+        args.data_root, val_csv, args.output / "val-features.pt", device, args.seed,
+        model_name=args.model,
+    )
     fit_head(train_bags, val_bags, args)
 
 

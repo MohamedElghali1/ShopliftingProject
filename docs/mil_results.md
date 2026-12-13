@@ -52,3 +52,42 @@ The unit tests passed, and a separate CLI smoke run on eight generated
 training clips and four generated validation clips reduced training loss from
 0.635 to 0.018 across six epochs, including a checkpoint restart after epoch
 three. Those clips were used to check the pipeline.
+
+## Phase 5 comparison
+
+On the student-friendly code, the default `python -m src.train` run selected
+R3D-18 epoch 32 again. `python -m src.evaluate` reproduced the reported
+precision, recall, F1 and ROC-AUC. The threshold matched to four decimal
+places, 0.4691.
+
+The 2D baseline uses ImageNet ResNet-18. It averages the features of the same
+16 frames before scoring each clip. Both runs used the same 127 training and
+28 validation videos, the same windows and training crops, seed 42, max-pooling
+MIL, and the same rules for selecting the epoch and threshold. The two encoders
+use their own pretrained image statistics and feature caches.
+
+| Validation metric | Frozen R3D-18 | Frozen 2D ResNet-18 |
+| --- | ---: | ---: |
+| Shoplifting precision | 0.824 (14/17) | 0.786 (11/14) |
+| Shoplifting recall | 1.000 (14/14) | 0.786 (11/14) |
+| Shoplifting F1 | 0.903 | 0.786 |
+| ROC-AUC | 0.867 | 0.781 |
+| Selected threshold | 0.4691 | 0.3414 |
+| Selected epoch | 32 | 1 |
+| Confusion matrix (`[[TN, FP], [FN, TP]]`) | `[[11, 3], [0, 14]]` | `[[11, 3], [3, 11]]` |
+
+R3D-18 caught three more positive videos at the same false-positive count. The
+comparison favors R3D-18 on this validation set. Its use of time and its video
+pretraining both differ from the 2D baseline, so the measured gap reflects the
+full encoder setup. The final test run is pending.
+
+To reproduce the 2D run from the root of the checkout, use the project Python
+environment and run the following commands.
+
+```powershell
+python -m src.train --model resnet18
+python -m src.evaluate --model resnet18
+```
+
+The baseline stopped after epoch 9, and evaluating its saved best checkpoint
+reproduced the validation metrics. Its outputs are in `data/mil-resnet18/`.
