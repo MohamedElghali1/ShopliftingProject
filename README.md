@@ -16,6 +16,7 @@ Dataset: [MNNIT Shoplifting Dataset, version 1](https://data.mendeley.com/datase
 | `docs/MASTER_PROMPT.md` | project specification and phase checklist |
 | `docs/CODE_GUIDE.md` | every line of the code, explained |
 | `docs/data_report.md` | dataset inventory and decoding results |
+| `docs/test_results.md` | the final test result |
 | `docs/error_analysis.md` | mistakes, Grad-CAM, demo and the shared-footage problem |
 | `experiments.csv` | one row per training run |
 
@@ -23,7 +24,7 @@ Dataset: [MNNIT Shoplifting Dataset, version 1](https://data.mendeley.com/datase
 
 From the repository root in PowerShell, create a virtual environment and install
 the dependencies. These commands install the CPU build of PyTorch for local
-development.
+development. For an NVIDIA GPU, replace `whl/cpu` with `whl/cu128`.
 
 ```powershell
 python -m venv .venv
@@ -120,8 +121,9 @@ The [error analysis](docs/error_analysis.md) reports the results.
 
 ## Final test run
 
-Run this once, after the team agrees on the model. Nothing is tuned on the test
-set. `--split val` rehearses the same code on validation.
+The test set was run once, with fine-tuned R3D-18: F1 0.833, precision 1.000,
+recall 0.714 on 27 videos ([details](docs/test_results.md)). Do not use it to
+tune anything. `--split val` rehearses the same code on validation.
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.final_run --checkpoint data/mil-r3d18-stage2/best.pt --split test
