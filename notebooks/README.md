@@ -14,6 +14,7 @@ the [code guide](../docs/CODE_GUIDE.md).
 | [06 - Train](06_train.ipynb) | Train on made-up data, or on the real dataset |
 | [07 - Evaluate](07_evaluate.ipynb) | Understand the metrics and score a saved model |
 | [08 - Tests](08_tests.ipynb) | Run all the tests |
+| [09 - Fine-tune on Kaggle](09_finetune_kaggle.ipynb) | Train and resume R3D-18 Stage 2 on a GPU |
 
 ## Run them
 
@@ -37,3 +38,22 @@ notebooks. Each model has a separate output folder under `data/notebooks/`.
 
 On Kaggle, copy the whole repository to `/kaggle/working/ShopliftingProject`,
 attach the dataset, and turn internet on for the first download of the weights.
+
+## Phase 6 on Kaggle
+
+Open [notebook 09](09_finetune_kaggle.ipynb) in a private Kaggle notebook with
+GPU and internet enabled. Attach the MNNIT v1 dataset and the Stage 1 head as
+private inputs. The notebook finds `Dataset/` or `Dataset.zip` and `stage1.pt`
+under `/kaggle/input`. Add a Kaggle secret named `GITHUB_TOKEN` that can read
+the private project repository and grant the notebook access to it.
+
+Set `RUN_STAGE2 = True` and use the Phase 6 branch for the review run. Use
+`main` after the code is merged. Run the notebook in order. The last cell calls
+`src.finetune` with the mounted input paths and writes its outputs under
+`/kaggle/working/stage2`.
+
+Save a completed Kaggle run so its output files are available in a later
+session. For a long run, use a smaller total `EPOCHS` limit for the first
+saved run. Attach that saved run's outputs, set `RESUME = True`, and raise the
+total `EPOCHS` limit. The notebook copies `latest.pt` and `best.pt` into its
+working folder and starts from the next epoch.
