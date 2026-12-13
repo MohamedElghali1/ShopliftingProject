@@ -1,7 +1,9 @@
-"""Find videos that were cut from the same recording but put in different splits."""
+"""Find videos that were cut from the same recording, and keep them in one split."""
 
 import argparse
+import csv
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
 from pathlib import Path
 
@@ -13,7 +15,7 @@ from .data import read_split
 SIZE = (160, 120)  # width, height used to compare frames
 PIXEL_CHANGE = 20  # grey levels (0-255) before a pixel counts as different
 MAX_CHANGED = 0.01  # two frames match if under 1% of their pixels differ
-MIN_SHARED = 0.5  # report a pair if half of the sampled frames match in step
+MIN_SHARED = 0.1  # a pair overlaps if 1 in 10 sampled frames match in step
 STEP = 10  # sample every 10th frame of the first video
 
 
@@ -50,35 +52,70 @@ def shared_fraction(first, second):
     return best / len(samples)
 
 
+def shared_pairs(paths, data_root):
+    """Compare every pair of videos and return (first, second, share) for those that overlap."""
+    with ThreadPoolExecutor() as pool:  # several comparisons at once
+        frames = dict(zip(paths, pool.map(lambda path: grey_frames(data_root / path), paths)))
+        digest = {path: hashlib.sha256((data_root / path).read_bytes()).hexdigest() for path in paths}
+
+        def compare(pair):
+            a, b = pair
+            if digest[a] == digest[b]:
+                return a, b, 1.0  # byte-for-byte the same file
+            return a, b, max(shared_fraction(frames[a], frames[b]),
+                             shared_fraction(frames[b], frames[a]))
+
+        results = pool.map(compare, combinations(paths, 2))
+        return [result for result in results if result[2] >= MIN_SHARED]
+
+
+def group_videos(paths, pairs):
+    """Put videos that are linked by shared footage, directly or in a chain, in one group."""
+    parent = {path: path for path in paths}
+
+    def first_of_group(path):
+        while parent[path] != path:
+            path = parent[path]
+        return path
+
+    for a, b, _ in pairs:
+        first, second = sorted((first_of_group(a), first_of_group(b)))
+        parent[second] = first
+    return {path: first_of_group(path).lower() for path in paths}
+
+
+def write_groups(rows, groups):
+    """Save the new group of every video in splits/groups.csv."""
+    with open("splits/groups.csv", "w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=["path", "label", "group"])
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({**row, "group": groups[row["path"]]})
+
+
 def main():
-    """Compare every pair of videos from different splits."""
+    """Report footage shared between splits, or group the videos before splitting."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("data"))
+    parser.add_argument("--write-groups", action="store_true", help="rewrite splits/groups.csv")
     args = parser.parse_args()
 
-    split_of, frames, digest = {}, {}, {}
-    for split in ("train", "val", "test"):
-        for row in read_split(Path("splits") / f"{split}.csv"):
-            path = row["path"]
-            split_of[path] = split
-            frames[path] = grey_frames(args.data_root / path)
-            digest[path] = hashlib.sha256((args.data_root / path).read_bytes()).hexdigest()
+    rows = read_split("splits/groups.csv")
+    paths = [row["path"] for row in rows]
+    pairs = shared_pairs(paths, args.data_root)
 
-    leaked = {}  # (held-out split, earlier split) -> held-out videos seen there
-    for a, b in combinations(split_of, 2):  # a is from the same or an earlier split than b
-        if split_of[a] == split_of[b]:
-            continue
-        identical = digest[a] == digest[b]
-        shared = 1.0 if identical else max(shared_fraction(frames[a], frames[b]),
-                                           shared_fraction(frames[b], frames[a]))
-        if shared >= MIN_SHARED:
-            note = "identical file" if identical else f"{shared:.0%} shared"
-            print(f"{split_of[a]:5} {a}  <->  {split_of[b]:4} {b}  ({note})")
-            leaked.setdefault((split_of[b], split_of[a]), set()).add(b)
+    if args.write_groups:
+        groups = group_videos(paths, pairs)
+        write_groups(rows, groups)
+        print(f"{len(pairs)} overlapping pairs: {len(paths)} videos in {len(set(groups.values()))} groups")
+        return
 
-    for (held_out, seen_in), videos in sorted(leaked.items()):
-        total = sum(split == held_out for split in split_of.values())
-        print(f"{len(videos)} of {total} {held_out} videos share footage with {seen_in}")
+    split_of = {row["path"]: split for split in ("train", "val", "test")
+                for row in read_split(Path("splits") / f"{split}.csv")}
+    leaks = [(a, b, share) for a, b, share in pairs if split_of[a] != split_of[b]]
+    for a, b, share in leaks:
+        print(f"{split_of[a]:5} {a}  <->  {split_of[b]:5} {b}  ({share:.0%} shared)")
+    print(f"{len(leaks)} overlapping pairs cross a split border")
 
 
 if __name__ == "__main__":

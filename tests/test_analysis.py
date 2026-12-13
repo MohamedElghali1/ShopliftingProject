@@ -1,12 +1,14 @@
 """Checks for the error list, Grad-CAM and the demo windows. No dataset needed."""
 
 import numpy as np
+import pytest
 import torch
 from torch import nn
 
-from src.check_overlap import shared_fraction
+from src.check_overlap import group_videos, shared_fraction
 from src.demo import frame_scores, sliding_windows
 from src.errors import find_errors
+from src.final_run import run_split
 from src.gradcam import grad_cam
 
 
@@ -54,3 +56,14 @@ def test_shared_footage_is_found_even_when_cut_at_a_different_time():
     other = random.integers(0, 256, (60, 120, 160), dtype=np.uint8)
     assert shared_fraction(recording[:60], recording[20:]) > 0.6
     assert shared_fraction(recording[:60], other) == 0.0
+
+
+def test_videos_linked_in_a_chain_share_one_group():
+    pairs = [("B", "C", 0.9), ("A", "B", 0.6)]
+    assert group_videos(["A", "B", "C", "D"], pairs) == {"A": "a", "B": "a", "C": "a", "D": "d"}
+
+
+def test_final_run_refuses_to_overwrite_an_earlier_one(tmp_path):
+    (tmp_path / "final-val").mkdir()
+    with pytest.raises(SystemExit):
+        run_split(tmp_path / "best.pt", "val", tmp_path)
