@@ -4,5 +4,4 @@ opencv-python
 numpy
 scikit-learn
 matplotlib
-pandas
 pytest
