@@ -15,6 +15,7 @@ the [code guide](../docs/CODE_GUIDE.md).
 | [07 - Evaluate](07_evaluate.ipynb) | Understand the metrics and score a saved model |
 | [08 - Tests](08_tests.ipynb) | Run all the tests |
 | [09 - Fine-tune on Kaggle](09_finetune_kaggle.ipynb) | Train and resume R3D-18 Stage 2 on a GPU |
+| [10 - Results and demo](10_analysis_demo.ipynb) | See the test result, the mistakes, a demo video and Grad-CAM |
 
 ## Run them
 
@@ -47,8 +48,7 @@ private inputs. The notebook finds `Dataset/` or `Dataset.zip` and `stage1.pt`
 under `/kaggle/input`. Add a Kaggle secret named `GITHUB_TOKEN` that can read
 the private project repository and grant the notebook access to it.
 
-Set `RUN_STAGE2 = True` and use the Phase 6 branch for the review run. Use
-`main` after the code is merged. Run the notebook in order. The last cell calls
+Set `RUN_STAGE2 = True` and run the notebook in order. The last cell calls
 `src.finetune` with the mounted input paths and writes its outputs under
 `/kaggle/working/stage2`.
 
