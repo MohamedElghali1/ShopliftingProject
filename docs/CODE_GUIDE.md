@@ -3737,6 +3737,89 @@ for name, (_, threshold) in models.items():
 
 - The last loop prints, for each model, how many shoplifting and normal videos it flagged.
 
+### 4.35 `tests/test_notebooks.py`
+
+The notebooks repeat the code of the `.py` files. This test fails when a function or class differs, so change both together. It does not compare imports, settings or the cells that try the code.
+
+```python
+"""The notebooks repeat the code of the .py files, so check that the two still match."""
+
+import ast
+import json
+from pathlib import Path
+
+NOTEBOOKS = {
+    "01_inspect_data": ["inspect_data"],
+    "02_make_splits": ["make_splits", "check_overlap"],
+    "03_data": ["data"],
+    "04_model": ["model"],
+    "05_mil": ["mil"],
+    "06_train": ["train"],
+    "07_finetune": ["finetune"],
+    "08_evaluate": ["evaluate"],
+    "10_analysis_demo": ["final_run", "errors", "demo", "gradcam"],
+}
+
+
+def definitions(source):
+    """Return every top-level function and class, as comparable text."""
+    return [ast.dump(node) for node in ast.parse(source).body
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+
+
+def test_notebooks_match_source():
+    for name, modules in NOTEBOOKS.items():
+        cells = json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]
+        shown = [item for cell in cells if cell["cell_type"] == "code"
+                 for item in definitions("".join(cell["source"]))]
+        for module in modules:
+            for item in definitions(Path(f"src/{module}.py").read_text(encoding="utf-8")):
+                assert item in shown, f"{name} differs from src/{module}.py"
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `"""The notebooks repeat the code of the .py files, so check that the two still match."""` | The docstring says why this test exists. |
+| 3 | `import ast` | Import the tool that reads Python code. |
+| 4 | `import json` | Import the JSON reader, since a notebook is a JSON file. |
+| 5 | `from pathlib import Path` | Import filesystem paths. |
+| 7 | `NOTEBOOKS = {` | Which `.py` files each notebook shows. |
+| 8 | `"01_inspect_data": ["inspect_data"],` | Notebook 01. |
+| 9 | `"02_make_splits": ["make_splits", "check_overlap"],` | Notebook 02 shows two files. |
+| 10 | `"03_data": ["data"],` | Notebook 03. |
+| 11 | `"04_model": ["model"],` | Notebook 04. |
+| 12 | `"05_mil": ["mil"],` | Notebook 05. |
+| 13 | `"06_train": ["train"],` | Notebook 06. |
+| 14 | `"07_finetune": ["finetune"],` | Notebook 07. |
+| 15 | `"08_evaluate": ["evaluate"],` | Notebook 08. |
+| 16 | `"10_analysis_demo": ["final_run", "errors", "demo", "gradcam"],` | Notebook 10 shows four files. |
+| 17 | `}` | End of the list. |
+| 20 | `def definitions(source):` | A helper that lists the functions and classes in some code. |
+| 21 | `"""Return every top-level function and class, as comparable text."""` | Its description. |
+| 22 | `return [ast.dump(node) for node in ast.parse(source).body` | Turn each one into text that ignores comments and spacing, so only real changes count. |
+| 23 | `if isinstance(node, (ast.FunctionDef, ast.ClassDef))]` | Look only at the top level of the code. |
+| 26 | `def test_notebooks_match_source():` | The test that `pytest` runs. |
+| 27 | `for name, modules in NOTEBOOKS.items():` | Go through the notebooks. |
+| 28 | `cells = json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]` | Read the notebook's cells. |
+| 29 | `shown = [item for cell in cells if cell["cell_type"] == "code"` | Collect every function and class shown in the notebook, |
+| 30 | `for item in definitions("".join(cell["source"]))]` | from each code cell, |
+| 31 | `for module in modules:` | one by one. |
+| 32 | `for item in definitions(Path(f"src/{module}.py").read_text(encoding="utf-8")):` | Go through the files this notebook shows. |
+| 33 | `assert item in shown, f"{name} differs from src/{module}.py"` | Take each function or class in the file. |
+
+### 4.36 `notebooks/11_ucf_experiment.ipynb`
+
+An extra experiment, not the official model. It starts with the shared setup cell (4.13). Each following cell holds one script, placed under a switch that is off:
+
+| Switch | Script | Explained in |
+| --- | --- | --- |
+| `RUN_DOWNLOAD` | `download_ucf.py` | 4.31 |
+| `RUN_SPLITS` | `make_ucf_splits.py` | 4.32 |
+| `RUN_TRAINING` | `train_ucf.py` | 4.33 |
+| `RUN_SCORING` | `score.py` | 4.34 |
+
+The training cell ends with `os.chdir(REPO)`, which goes back to the project folder, because the script moves into `data/ucf-run/`. `tests/test_notebooks.py` does not check this notebook.
+
 ## 5. Concepts
 
 - **3D convolution:** a small filter slides over height, width and time, so it can respond to movement.
