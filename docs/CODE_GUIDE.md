@@ -1950,7 +1950,7 @@ if Path("/kaggle/input").is_dir():
 | 14 | `if Path("/kaggle/input").is_dir():` | This folder exists only on Kaggle. |
 | 15 | `DATA_ROOT = next(Path("/kaggle/input").rglob("Dataset")).parent` | Search the attached datasets for the folder named `Dataset` and use the folder that holds it. `next` takes the first match. |
 
-No notebook imports from `src/`. Where one needs code from an earlier step, it writes that code out under the heading "Building blocks from earlier steps", explained in the section for the file it matches. A change to such a function must be made in every copy.
+Where a notebook needs code from an earlier step, it imports it from one file, `src/notebook_code.py` (4.37).
 
 ### 4.14 `notebooks/01_inspect_data.ipynb`
 
@@ -3741,13 +3741,14 @@ for name, (_, threshold) in models.items():
 
 ### 4.35 `tests/test_notebooks.py`
 
-The notebooks repeat the code of the `.py` files. These tests fail when a function or class differs or is missing, so change both together, and when a notebook imports from `src/`. It does not compare imports, settings or the cells that try the code.
+The notebooks repeat the code of the `.py` files. This test fails when a function or class differs, so change both together. It also fails when a notebook imports from a file other than `src/notebook_code.py`, or when that file's copies change. It does not compare imports, settings or the cells that try the code.
 
 ```python
 """The notebooks repeat the code of the .py files, so check that the two still match."""
 
 import ast
 import json
+import re
 from pathlib import Path
 
 NOTEBOOKS = {
@@ -3778,28 +3779,32 @@ def test_notebooks_match_source():
             for item in definitions(Path(f"src/{module}.py").read_text(encoding="utf-8")):
                 assert item in shown, f"{name} differs from src/{module}.py"
 
-
-def test_notebooks_run_without_src():
+def test_notebooks_import_only_notebook_code():
     for path in Path("notebooks").glob("*.ipynb"):
         for cell in json.loads(path.read_text(encoding="utf-8"))["cells"]:
             if cell["cell_type"] == "code":
                 source = "".join(cell["source"])
-                assert "from src" not in source and "import src" not in source, path.name
+                for module in re.findall(r"from src\.(\w+) import", source):
+                    assert module == "notebook_code", f"{path.name} imports src.{module}"
+                for name in re.findall(r"from src import (\w+)", source):
+                    assert name == "notebook_code", f"{path.name} imports src.{name}"
 
 
-def test_copied_code_matches_source():
-    """Every copy in notebooks 01-10 must equal a function or class of the same name in src/."""
-    originals = {}
+def test_notebook_code_matches_source():
+    """Each copy in src/notebook_code.py must equal the original, after three renames."""
+    originals = []
     for module in Path("src").glob("*.py"):
-        for node in ast.parse(module.read_text(encoding="utf-8")).body:
-            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-                originals.setdefault(node.name, set()).add(ast.dump(node))
-    for name in NOTEBOOKS:
-        for cell in json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]:
-            if cell["cell_type"] == "code":
-                for node in ast.parse("".join(cell["source"])).body:
-                    if getattr(node, "name", None) in originals:
-                        assert ast.dump(node) in originals[node.name], f"{name}: {node.name}"
+        if module.stem == "notebook_code":
+            continue
+        source = module.read_text(encoding="utf-8")
+        if module.stem == "train":
+            source = source.replace("def main(", "def train_main(")
+        if module.stem == "finetune":
+            source = source.replace("def main(", "def finetune_main(")
+            source = re.sub(r"\btrain_epoch\b", "finetune_epoch", source)
+        originals += definitions(source)
+    for item in definitions(Path("src/notebook_code.py").read_text(encoding="utf-8")):
+        assert item in originals, f"src/notebook_code.py has a changed copy: {item[:80]}"
 ```
 
 | Line | Code | What it does |
@@ -3807,49 +3812,55 @@ def test_copied_code_matches_source():
 | 1 | `"""The notebooks repeat the code of the .py files, so check that the two still match."""` | The docstring says why this test exists. |
 | 3 | `import ast` | Import the tool that reads Python code. |
 | 4 | `import json` | Import the JSON reader, since a notebook is a JSON file. |
-| 5 | `from pathlib import Path` | Import filesystem paths. |
-| 7 | `NOTEBOOKS = {` | Which `.py` files each notebook shows. |
-| 8 | `"01_inspect_data": ["inspect_data"],` | Notebook 01. |
-| 9 | `"02_make_splits": ["make_splits", "check_overlap"],` | Notebook 02 shows two files. |
-| 10 | `"03_data": ["data"],` | Notebook 03. |
-| 11 | `"04_model": ["model"],` | Notebook 04. |
-| 12 | `"05_mil": ["mil"],` | Notebook 05. |
-| 13 | `"06_train": ["train"],` | Notebook 06. |
-| 14 | `"07_finetune": ["finetune"],` | Notebook 07. |
-| 15 | `"08_evaluate": ["evaluate"],` | Notebook 08. |
-| 16 | `"10_analysis_demo": ["final_run", "errors", "demo", "gradcam"],` | Notebook 10 shows four files. |
-| 17 | `}` | End of the list. |
-| 20 | `def definitions(source):` | A helper that lists the functions and classes in some code. |
-| 21 | `"""Return every top-level function and class, as comparable text."""` | Its description. |
-| 22 | `return [ast.dump(node) for node in ast.parse(source).body` | Turn each one into text that ignores comments and spacing, so only real changes count. |
-| 23 | `if isinstance(node, (ast.FunctionDef, ast.ClassDef))]` | Look only at the top level of the code. |
-| 26 | `def test_notebooks_match_source():` | The test that `pytest` runs. |
-| 27 | `for name, modules in NOTEBOOKS.items():` | Go through the notebooks. |
-| 28 | `cells = json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]` | Read the notebook's cells. |
-| 29 | `shown = [item for cell in cells if cell["cell_type"] == "code"` | Collect every function and class shown in the notebook, |
-| 30 | `for item in definitions("".join(cell["source"]))]` | from each code cell, |
-| 31 | `for module in modules:` | one by one. |
-| 32 | `for item in definitions(Path(f"src/{module}.py").read_text(encoding="utf-8")):` | Go through the files this notebook shows. |
-| 33 | `assert item in shown, f"{name} differs from src/{module}.py"` | Take each function or class in the file. |
-| 36 | `def test_notebooks_run_without_src():` | A second test: no notebook may need the `.py` files. |
+| 5 | `import re` | Import text searching. |
+| 6 | `from pathlib import Path` | Import filesystem paths. |
+| 8 | `NOTEBOOKS = {` | Which `.py` files each notebook shows. |
+| 9 | `"01_inspect_data": ["inspect_data"],` | Notebook 01. |
+| 10 | `"02_make_splits": ["make_splits", "check_overlap"],` | Notebook 02 shows two files. |
+| 11 | `"03_data": ["data"],` | Notebook 03. |
+| 12 | `"04_model": ["model"],` | Notebook 04. |
+| 13 | `"05_mil": ["mil"],` | Notebook 05. |
+| 14 | `"06_train": ["train"],` | Notebook 06. |
+| 15 | `"07_finetune": ["finetune"],` | Notebook 07. |
+| 16 | `"08_evaluate": ["evaluate"],` | Notebook 08. |
+| 17 | `"10_analysis_demo": ["final_run", "errors", "demo", "gradcam"],` | Notebook 10 shows four files. |
+| 18 | `}` | End of the list. |
+| 21 | `def definitions(source):` | A helper that lists the functions and classes in some code. |
+| 22 | `"""Return every top-level function and class, as comparable text."""` | Its description. |
+| 23 | `return [ast.dump(node) for node in ast.parse(source).body` | Turn each one into text that ignores comments and spacing, so only real changes count. |
+| 24 | `if isinstance(node, (ast.FunctionDef, ast.ClassDef))]` | Look only at the top level of the code. |
+| 27 | `def test_notebooks_match_source():` | The test that `pytest` runs. |
+| 28 | `for name, modules in NOTEBOOKS.items():` | Go through the notebooks. |
+| 29 | `cells = json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]` | Read the notebook's cells. |
+| 30 | `shown = [item for cell in cells if cell["cell_type"] == "code"` | Collect every function and class shown in the notebook, |
+| 31 | `for item in definitions("".join(cell["source"]))]` | from each code cell, |
+| 32 | `for module in modules:` | one by one. |
+| 33 | `for item in definitions(Path(f"src/{module}.py").read_text(encoding="utf-8")):` | Go through the files this notebook shows. |
+| 34 | `assert item in shown, f"{name} differs from src/{module}.py"` | Take each function or class in the file. |
+| 36 | `def test_notebooks_import_only_notebook_code():` | A second test: the notebooks may import from one file only. |
 | 37 | `for path in Path("notebooks").glob("*.ipynb"):` | Go through every notebook. |
 | 38 | `for cell in json.loads(path.read_text(encoding="utf-8"))["cells"]:` | Go through its cells. |
 | 39 | `if cell["cell_type"] == "code":` | Skip the text cells. |
 | 40 | `source = "".join(cell["source"])` | Join the cell's lines into one text. |
-| 41 | `assert "from src" not in source and "import src" not in source, path.name` | Fail if the cell imports from `src`, and name the notebook. |
-| 44 | `def test_copied_code_matches_source():` | A third test: copied code must not drift from the original. |
-| 45 | `"""Every copy in notebooks 01-10 must equal a function or class of the same name in src/."""` | Its description. |
-| 46 | `originals = {}` | Will hold every function and class in `src/`, by name. |
-| 47 | `for module in Path("src").glob("*.py"):` | Go through the `.py` files. |
-| 48 | `for node in ast.parse(module.read_text(encoding="utf-8")).body:` | Read each top-level piece of code. |
-| 49 | `if isinstance(node, (ast.FunctionDef, ast.ClassDef)):` | Keep only functions and classes. |
-| 50 | `originals.setdefault(node.name, set()).add(ast.dump(node))` | Store it under its name. Two files may use the same name, so keep all versions. |
-| 51 | `for name in NOTEBOOKS:` | Go through notebooks 01 to 10. |
-| 52 | `for cell in json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]:` | Read the notebook's cells. |
-| 53 | `if cell["cell_type"] == "code":` | Skip the text cells. |
-| 54 | `for node in ast.parse("".join(cell["source"])).body:` | Read each top-level piece of code in the cell. |
-| 55 | `if getattr(node, "name", None) in originals:` | Is there something in `src/` with this name? |
-| 56 | `assert ast.dump(node) in originals[node.name], f"{name}: {node.name}"` | Then the notebook's copy must match it. |
+| 41 | `for module in re.findall(r"from src\.(\w+) import", source):` | Find every `from src.something import`. |
+| 42 | `assert module == "notebook_code", f"{path.name} imports src.{module}"` | The file must be `notebook_code`. |
+| 43 | `for name in re.findall(r"from src import (\w+)", source):` | Also find every `from src import something`. |
+| 44 | `assert name == "notebook_code", f"{path.name} imports src.{name}"` | Same rule. |
+| 47 | `def test_notebook_code_matches_source():` | A third test: the copies must not drift from the originals. |
+| 48 | `"""Each copy in src/notebook_code.py must equal the original, after three renames."""` | Its description. |
+| 49 | `originals = []` | Will hold every original function and class. |
+| 50 | `for module in Path("src").glob("*.py"):` | Go through the `.py` files. |
+| 51 | `if module.stem == "notebook_code":` | The file being checked |
+| 52 | `continue` | is skipped. |
+| 53 | `source = module.read_text(encoding="utf-8")` | Read the original code. |
+| 54 | `if module.stem == "train":` | In training, |
+| 55 | `source = source.replace("def main(", "def train_main(")` | `main` is called `train_main` in the single file. |
+| 56 | `if module.stem == "finetune":` | In fine-tuning, |
+| 57 | `source = source.replace("def main(", "def finetune_main(")` | `main` is called `finetune_main`, |
+| 58 | `source = re.sub(r"\btrain_epoch\b", "finetune_epoch", source)` | and `train_epoch` is called `finetune_epoch`, because stage 1 already uses that name. |
+| 59 | `originals += definitions(source)` | Collect the functions and classes. |
+| 60 | `for item in definitions(Path("src/notebook_code.py").read_text(encoding="utf-8")):` | Go through the copies. |
+| 61 | `assert item in originals, f"src/notebook_code.py has a changed copy: {item[:80]}"` | Each must match an original. |
 
 ### 4.36 `notebooks/11_ucf_experiment.ipynb`
 
@@ -3862,7 +3873,21 @@ An extra experiment, not the official model. It starts with the shared setup cel
 | `RUN_TRAINING` | `train_ucf.py` | 4.33 |
 | `RUN_SCORING` | `score.py` | 4.34 |
 
-The training cell ends with `os.chdir(REPO)`, which goes back to the project folder, because the script moves into `data/ucf-run/`. Because both training scripts are in one notebook, some functions are renamed so they do not overwrite each other (`main` becomes `train_main` or `finetune_main`, and fine-tuning's `train_epoch` becomes `finetune_epoch`). The tests only check that this notebook does not import from `src/`, not that its copies match.
+The training cell ends with `os.chdir(REPO)`, which goes back to the project folder, because the script moves into `data/ucf-run/`. `tests/test_notebooks.py` does not check this notebook.
+
+### 4.37 `src/notebook_code.py`
+
+The one file the notebooks import from. It is divided into sections, one per step, and each section header names the file its code is copied from. Read that file's section of this guide for the line-by-line explanation. Three names differ, so they do not clash in one file: `train.main` is `train_main`, `finetune.main` is `finetune_main`, and fine-tuning's `train_epoch` is `finetune_epoch`.
+
+| Section | Copied from | Explained in |
+| --- | --- | --- |
+| Data | `src/data.py` | 4.3 |
+| Model | `src/model.py` | 4.4 |
+| MIL | `src/mil.py` | 4.5 |
+| Evaluate | `src/evaluate.py` | 4.7 |
+| Training, stage 1 | `src/train.py` | 4.6 |
+| Score a video over time | `src/demo.py` | 4.26 |
+| Fine-tuning, stage 2 | `src/finetune.py` | 4.22 |
 
 ## 5. Concepts
 
