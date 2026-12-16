@@ -4,9 +4,37 @@ Shoplifting detection from video clips by fine-tuning R3D-18 (PyTorch). Universi
 
 Dataset: [MNNIT Shoplifting Dataset, version 1](https://data.mendeley.com/datasets/r3yjf35hzr/1) (CC BY 4.0, M. A. Ansari and D. K. Singh).
 
+## Our two models
+
+**The official model is fine-tuned R3D-18 trained on MNNIT.** It was chosen on validation
+videos, before the test run (validation F1 0.929), following the project goal of
+detecting shoplifting on the MNNIT dataset.
+
+The second model is an experiment: the same network and training steps, with UCF-Crime
+videos (real CCTV) added to the training data.
+
+| Scored on | Official model | MNNIT + UCF model |
+|---|---|---|
+| MNNIT test (27 videos): thefts caught | 10 of 14 | 13 of 14 |
+| MNNIT test: false alarms | 0 of 13 | 5 of 13 |
+| MNNIT test: F1 / ROC-AUC | 0.833 / 0.879 | 0.812 / 0.879 |
+| UCF held-out (42 videos): thefts caught | 4 of 10 | 8 of 10 |
+| UCF held-out: false alarms | 3 of 32 | 3 of 32 |
+| UCF held-out: F1 / ROC-AUC | 0.471 / 0.875 | 0.762 / 0.963 |
+
+- The official model is better on MNNIT: higher F1 and no false alarms.
+- The second model is much better on the UCF videos, so it is a direction for CCTV footage.
+- The MNNIT test list had already been used once, so the second model's numbers on it are a
+  report only. Claiming it is better would need new test videos.
+- The lists are small, and a flag only means that a person should look.
+
+More detail: [all four models](docs/model_comparison.md) and the
+[experiment report](experiments/ucf/REPORT.md).
+
 ## Layout
 | Path | Contents |
 |---|---|
+| `experiments/ucf/` | the second model: scripts, lists and report |
 | `src/` | data loading, model, training, evaluation |
 | `tests/` | small tests that run without the dataset |
 | `notebooks/` | [notebooks](notebooks/README.md) that run the code step by step |
