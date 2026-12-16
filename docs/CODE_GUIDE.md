@@ -2242,13 +2242,13 @@ if RUN_REAL_TRAINING:
 | Line | Code | What it does |
 | ---: | --- | --- |
 | 1 | `RUN_REAL_TRAINING = False` | Switched off until you have the dataset. |
-| 2 | `MODEL = "r3d18"` | Choose the model. Use the same name in notebooks 06 and 07. |
+| 2 | `MODEL = "r3d18"` | Choose the model. Use the same name in notebooks 06 and 08. |
 | 4 | `if RUN_REAL_TRAINING:` | Runs only when switched on. |
 | 5 | `output = f"data/notebooks/mil-{MODEL}"` | Set a separate notebook output folder for this model. |
 | 6 | `sys.argv = ["train", "--data-root", str(DATA_ROOT), "--model", MODEL, "--output", output]` | Pass the data path, model and output folder as command-line settings. |
 | 7 | `train.main()` | Run the normal training program. |
 
-### 4.20 `notebooks/07_evaluate.ipynb`
+### 4.20 `notebooks/08_evaluate.ipynb`
 
 Understand the metrics, then score a saved model. Uses `src/evaluate.py`.
 
@@ -2293,13 +2293,13 @@ if EVALUATE_SAVED_RUN:
 | Line | Code | What it does |
 | ---: | --- | --- |
 | 1 | `EVALUATE_SAVED_RUN = False` | Switched off until notebook 06 has trained a model. |
-| 2 | `MODEL = "r3d18"` | Choose the model. Use the same name in notebooks 06 and 07. |
+| 2 | `MODEL = "r3d18"` | Choose the model. Use the same name in notebooks 06 and 08. |
 | 4 | `if EVALUATE_SAVED_RUN:` | Runs only when switched on. |
 | 5 | `output = f"data/notebooks/mil-{MODEL}"` | Set a separate notebook output folder for this model. |
 | 6 | `sys.argv = ["evaluate", "--data-root", str(DATA_ROOT), "--model", MODEL, "--output", output]` | Pass the data path, model and output folder as command-line settings. |
 | 7 | `evaluate.main()` | Run the normal evaluation program. |
 
-### 4.21 `notebooks/08_tests.ipynb`
+### 4.21 `notebooks/09_tests.ipynb`
 
 Run all the tests from a notebook.
 
@@ -2651,7 +2651,7 @@ if __name__ == "__main__":
 | 150 | `if __name__ == "__main__":` | True when Python runs this file as a module instead of importing it. |
 | 151 | `main()` | Run the command-line entry point. |
 
-### 4.23 `notebooks/11_finetune.ipynb`
+### 4.23 `notebooks/07_finetune.ipynb`
 
 Unfreeze `layer4` and run Stage 2 on your own computer. The first cell is the shared setup cell of the other notebooks.
 
