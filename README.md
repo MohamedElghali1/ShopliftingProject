@@ -124,7 +124,7 @@ Stage 2 starts from the R3D-18 head saved by Stage 1. It trains `layer4` at
 loop scores all clips in small batches, then computes gradients for the
 highest-scoring clip. BatchNorm uses its saved statistics in both passes.
 
-[Notebook 11](notebooks/11_finetune.ipynb) walks through this stage; a GPU is recommended.
+[Notebook 07](notebooks/07_finetune.ipynb) walks through this stage; a GPU is recommended.
 The equivalent command uses the existing `data/mil-r3d18/best.pt`
 checkpoint and selects CUDA when the installed PyTorch supports it.
 
