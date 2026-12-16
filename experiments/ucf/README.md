@@ -2,6 +2,8 @@
 
 This branch records a second model. **The project's official model is still the one on `main`.**
 
+[REPORT.md](REPORT.md) explains the result in plain words, with all our experiments.
+
 ## What changed
 
 The same two training stages were run on the MNNIT videos plus 50 UCF-Crime shoplifting videos
@@ -48,11 +50,10 @@ Held-out UCF videos (42):
 
 Run from the repository root. Videos and model weights are not in git.
 
-1. `python experiments/ucf/download_ucf.py data/ucf-crime-shoplifting` (about 2.7 GB)
-2. `python experiments/ucf/download_normal.py data/ucf-crime-normal` (about 4.7 GB)
-3. `python experiments/ucf/make_ucf_splits.py` writes `data/ucf-run/splits/`
-4. `python experiments/ucf/train_ucf.py` trains into `data/ucf-run/`; run it again to resume
-5. `python experiments/ucf/score.py` scores the held-out videos with both models
+1. `python experiments/ucf/download_ucf.py` downloads both sets into `data/` (about 7.4 GB)
+2. `python experiments/ucf/make_ucf_splits.py` writes `data/ucf-run/splits/`
+3. `python experiments/ucf/train_ucf.py` trains into `data/ucf-run/`; run it again to resume
+4. `python experiments/ucf/score.py` scores the held-out videos with both models
 
 On the training laptop the new weights are `data/ucf-run/stage2/best.pt` and the old ones are
 `data/mil-r3d18-stage2/best.pt`.
