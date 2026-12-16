@@ -58,4 +58,4 @@ Run from the repository root. Videos and model weights are not in git.
 On the training laptop the new weights are `data/ucf-run/stage2/best.pt` and the old ones are
 `data/mil-r3d18-stage2/best.pt`.
 
-These scripts are not covered by `docs/CODE_GUIDE.md`.
+These scripts are explained in [`docs/CODE_GUIDE.md`](../../docs/CODE_GUIDE.md), sections 4.31 to 4.34.

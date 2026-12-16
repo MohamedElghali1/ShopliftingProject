@@ -1,6 +1,6 @@
 # Code guide: every line explained
 
-The project uses video scores to flag clips from a staged dataset for review. This guide explains every non-blank line of code, including the notebooks. It covers the frozen R3D-18 run, the frozen 2D baseline, and Stage 2 fine-tuning.
+The project uses video scores to flag clips from a staged dataset for review. This guide explains every non-blank line of code, including the notebooks. It covers the frozen R3D-18 run, the frozen 2D baseline, Stage 2 fine-tuning, and the UCF-Crime experiment.
 
 ## 1. The big picture
 
@@ -38,6 +38,10 @@ Set up the environment as described in the [README](../README.md), then, from th
 | `python -m src.train --model resnet18` | encodes clips with 2D ResNet-18 and trains the same MIL head |
 | `python -m src.evaluate --model resnet18` | scores the validation videos with the saved 2D baseline |
 | `python -m src.finetune` | trains R3D-18 `layer4` and its head on video labels |
+| `python experiments/ucf/download_ucf.py` | downloads the UCF-Crime videos (about 7.4 GB) |
+| `python experiments/ucf/make_ucf_splits.py` | writes the experiment's video lists |
+| `python experiments/ucf/train_ucf.py` | trains the experiment's model |
+| `python experiments/ucf/score.py` | compares the old and new models on held-out UCF videos |
 | `python -m src.finetune --resume --epochs 16` | resumes Stage 2 from the last completed epoch |
 
 The [notebooks](../notebooks/) run the same code step by step. Open them in Jupyter or VS Code and run the cells from top to bottom; section 4 explains each one. Line numbers there restart in every cell.
@@ -3894,6 +3898,366 @@ if SCORE_VIDEO:
 | 14 | `gradcam.main()` | Save the picture of where the model looked. |
 | 15 | `display(Image(filename=f"data/notebooks/demo/{video.stem}.png"))` | Show the score over time. |
 | 16 | `display(Image(filename=f"data/notebooks/demo/gradcam_{video.stem}.png"))` | Show the Grad-CAM picture. |
+
+### 4.31 `experiments/ucf/download_ucf.py`
+
+Part of the [UCF-Crime experiment](../experiments/ucf/REPORT.md). It downloads the 50 shoplifting and 150 normal videos.
+
+```python
+"""Download the UCF-Crime videos used in this experiment (about 7.4 GB) into data/."""
+
+import hashlib
+import json
+import re
+import shutil
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+```
+
+- The docstring says what the script does. The `import` lines load standard Python tools: `hashlib` for checksums, `json` to read the website's file list, `re` for name patterns, `shutil` to copy a download to disk, and `urllib` to open web addresses.
+
+```python
+SITE = "https://huggingface.co"
+REPO = "mteb/ucf-crime"
+# Folder on the website, local folder, number of videos, size limit in bytes, file name pattern.
+PARTS = [
+    ("videos/Shoplifting", "data/ucf-crime-shoplifting", 50, 2_700_000_000,
+     r"Shoplifting\d{3}_x264\.mp4"),
+    ("videos/Testing_Normal", "data/ucf-crime-normal", 150, 4_800_000_000,
+     r"Normal_Videos_\d{3}_x264\.mp4"),
+]
+```
+
+- `SITE` and `REPO` say where the videos are.
+- `PARTS` has one entry per set: the website folder, the local folder, the expected number of videos, the largest total size allowed and the pattern every file name must match.
+
+```python
+for folder, local, count, limit, pattern in PARTS:
+    with urllib.request.urlopen(f"{SITE}/api/datasets/{REPO}/tree/main/{folder}") as response:
+        files = [item for item in json.load(response) if item["type"] == "file"]
+    if len(files) != count or sum(item["size"] for item in files) > limit:
+        sys.exit(f"{folder} is not what this experiment used")
+```
+
+- The loop handles one set at a time. It asks the website for the folder's file list and stops if the count or size is not what the experiment used.
+
+```python
+    out = Path(local)
+    out.mkdir(parents=True, exist_ok=True)
+    for number, item in enumerate(files, start=1):
+        name = item["path"].rsplit("/", 1)[-1]
+        if not re.fullmatch(pattern, name):
+            sys.exit(f"unexpected file name: {name!r}")
+        target = out / name
+        if not target.exists():
+            part = out / (name + ".part")  # renamed only after the whole file has arrived
+            url = f"{SITE}/datasets/{REPO}/resolve/main/{folder}/{urllib.parse.quote(name)}"
+            with urllib.request.urlopen(url, timeout=120) as response, open(part, "wb") as file:
+                shutil.copyfileobj(response, file)
+            part.replace(target)
+        # The website publishes a SHA-256 checksum for every video.
+        if hashlib.sha256(target.read_bytes()).hexdigest() != item["lfs"]["oid"]:
+            sys.exit(f"{target} is damaged: delete it and run again")
+        print(f"{number}/{count} {name} ok", flush=True)
+```
+
+- `mkdir` creates the local folder. For each file, the name is checked against the pattern, so a strange name cannot be written to disk.
+- A video that already exists is not downloaded again. A new one is first written to a `.part` file and renamed when complete, so a stopped download is not mistaken for a video.
+- `hashlib.sha256` computes a fingerprint of the file. If it differs from the website's, the file is damaged and the script stops.
+
+### 4.32 `experiments/ucf/make_ucf_splits.py`
+
+Builds the training, validation and held-out lists for the experiment.
+
+```python
+"""Add the UCF videos to the MNNIT train and validation lists, and hold some out for testing."""
+
+import csv
+import random
+from pathlib import Path
+
+from_data = Path("data")
+out = from_data / "ucf-run" / "splits"
+```
+
+- The imports load the CSV, random number and path tools. `from_data` is the video folder and `out` is where the new lists go.
+
+```python
+# Normal videos filmed in the same place get one group, so they stay in one list.
+# Read as: video 876 joins the group of video 063.
+SAME_PLACE = {"876": "063", "934": "933", "894": "893", "904": "903", "905": "903",
+              "937": "936", "915": "907", "910": "909", "870": "869"}
+# These three shop videos are always held out, so the demo can show them unseen.
+ALWAYS_TEST = ("Shoplifting018_", "Shoplifting022_", "Shoplifting047_")
+```
+
+- `SAME_PLACE` lists normal videos filmed in the same place, so they can share a group.
+- `ALWAYS_TEST` names three shop videos that are always held out.
+
+```python
+def group_of(path):
+    """Return the group name of a video: itself, unless it shares a place with another one."""
+    if "Normal_Videos_" in path:
+        number = path.split("_")[-2]
+        path = path.replace(number, SAME_PLACE.get(number, number))
+    return path.lower()
+```
+
+- `group_of` returns a video's group name. For a normal video it swaps the number for the first video of the same place. The name is put in lower case.
+
+```python
+def videos(folder):
+    """List a folder's videos as paths relative to data/."""
+    return [f"{folder}/{video.name}" for video in sorted((from_data / folder).glob("*.mp4"))]
+```
+
+- `videos` lists the `.mp4` files of one folder, in sorted order.
+
+```python
+out.mkdir(parents=True, exist_ok=False)  # never overwrite the lists of an earlier run
+rng = random.Random(42)
+ucf = {"train": [], "val": [], "test": []}
+# Split thefts and normal videos separately, so every list gets both.
+for label, folder in ((1, "ucf-crime-shoplifting"), (0, "ucf-crime-normal")):
+    groups = {}
+    for path in videos(folder):
+        groups.setdefault(group_of(path), []).append(path)
+
+    first = [group for group in groups if any(name.lower() in group for name in ALWAYS_TEST)]
+    rest = sorted(group for group in groups if group not in first)
+    rng.shuffle(rest)
+    order = first + rest
+
+    # About 20% of the groups go to test, 15% to validation and the rest to training.
+    test_end = round(0.2 * len(order))
+    val_end = test_end + round(0.15 * len(order))
+    parts = {"test": order[:test_end], "val": order[test_end:val_end], "train": order[val_end:]}
+    for name, chosen in parts.items():
+        ucf[name] += [{"path": path, "label": label, "group": group}
+                      for group in chosen for path in groups[group]]
+```
+
+- `exist_ok=False` stops the script instead of overwriting older lists. `Random(42)` shuffles the same way every run.
+- The outer loop handles thefts (label 1) and normal videos (label 0) separately. Videos are collected by group.
+- The three fixed groups go first, so they land in the test part. The other groups are shuffled.
+- About 20% of groups go to test, 15% to validation and the rest to training.
+
+```python
+for name, rows in ucf.items():
+    if name == "test":
+        target = "ucf_test"  # UCF only; the MNNIT test list is left as it is
+    else:
+        target = name
+        with open(f"splits/{name}.csv", newline="", encoding="utf-8-sig") as file:
+            rows = list(csv.DictReader(file)) + rows
+    with open(out / f"{target}.csv", "w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=("path", "label", "group"))
+        writer.writeheader()
+        writer.writerows(rows)
+    thefts = sum(str(row["label"]) == "1" for row in rows)
+    print(f"{target}: {len(rows)} videos, {thefts} shoplifting")
+```
+
+- For training and validation, the MNNIT rows are put before the UCF rows. The test list holds UCF videos only and is saved as `ucf_test.csv`.
+- `DictWriter` writes the file, and the last line prints how many videos and thefts it has.
+
+### 4.33 `experiments/ucf/train_ucf.py`
+
+Runs the same two training stages on the new lists and saves the new model in `data/ucf-run/`.
+
+```python
+"""Run the project's two training stages on the MNNIT + UCF lists, leaving the old model alone.
+
+The project scripts read splits/ from the current folder, so this script moves into data/ucf-run/.
+Some UCF videos are very long, so their clips are read a few at a time to save memory.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+import torch
+```
+
+- The imports load `torch` and the path tools.
+
+```python
+REPO = Path.cwd()
+RUN = REPO / "data" / "ucf-run"
+sys.path.insert(0, str(REPO))  # so that "src" can be imported
+
+from src import data, finetune, mil, train  # noqa: E402
+
+LONG = 300  # windows (10 minutes)
+```
+
+- `REPO` is the project folder and `RUN` is where this experiment saves its work. Adding `REPO` to `sys.path` lets Python find `src`.
+- `LONG` is 300 windows: longer videos would need too much memory at once.
+
+```python
+class LazyClips:
+    """Behaves like the tensor of all clips, but reads clips only when they are asked for."""
+
+    def __init__(self, path, windows, training, model_name):
+        self.path, self.windows = path, windows
+        self.training, self.model_name = training, model_name
+
+    def __getitem__(self, part):
+        """Read the clips in one slice, such as clips[0:4]."""
+        return torch.stack([
+            data.preprocess_clip(data.read_frames(self.path, start, end),
+                                 self.training, self.model_name)
+            for start, end in self.windows[part]])
+
+    def split(self, size):
+        """Give the clips in batches, like Tensor.split."""
+        for first in range(0, len(self.windows), size):
+            yield self[first:first + size]
+```
+
+- `LazyClips` looks like the tensor of all clips but stores only the video path and the windows.
+- `__getitem__` reads and prepares just the clips that are asked for. `split` hands them out in batches.
+
+```python
+def video_clips(path, training=False, model_name="r3d18"):
+    """Load a short video as usual, and a long one lazily."""
+    fps, windows = data.clip_windows(path)
+    if len(windows) <= LONG:
+        return data.video_clips(path, training, model_name)
+    times = [(start / fps, end / fps) for start, end in windows]
+    return LazyClips(path, windows, training, model_name), times
+```
+
+- This replaces `data.video_clips`. A short video is loaded as usual. A long one is returned as `LazyClips` with the same time windows.
+
+```python
+# Make both training stages use the function above.
+mil.video_clips = finetune.video_clips = video_clips
+data_root = str(REPO / "data")
+stage1, stage2 = RUN / "stage1", RUN / "stage2"
+os.chdir(RUN)
+```
+
+- The first line makes `mil.py` and `finetune.py` use the new function.
+- `os.chdir(RUN)` moves into the experiment folder, so the training scripts read its `splits/`.
+
+```python
+# Stage 1 trains only the last layer. It is skipped if it already finished.
+if not (stage1 / "best.pt").is_file():
+    sys.argv = ["train", "--data-root", data_root, "--output", str(stage1)]
+    train.main()
+```
+
+- `sys.argv` imitates typing options on the command line. Stage 1 runs only if it has not produced `best.pt` yet.
+
+```python
+# Stage 2 also fine-tunes layer4. It continues from the last saved epoch.
+sys.argv = ["finetune", "--data-root", data_root, "--stage1", str(stage1 / "best.pt"),
+            "--output", str(stage2)]
+if (stage2 / "latest.pt").is_file():
+    sys.argv.append("--resume")
+finetune.main()
+```
+
+- Stage 2 starts from the Stage 1 result. `--resume` is added if an earlier run saved `latest.pt`.
+
+### 4.34 `experiments/ucf/score.py`
+
+Compares the old and new models on the held-out UCF videos.
+
+```python
+"""Score the held-out UCF videos with the old and the new model."""
+
+import csv
+import sys
+from pathlib import Path
+
+import torch
+```
+
+- The imports load the CSV and path tools and `torch`.
+
+```python
+REPO = Path.cwd()
+sys.path.insert(0, str(REPO))  # so that "src" can be imported
+
+from src import data  # noqa: E402
+from src.mil import clip_scores  # noqa: E402
+from src.model import load_trained_model  # noqa: E402
+```
+
+- This makes `src` importable and loads the functions that read clips, score them and load a saved model.
+
+```python
+device = "cuda" if torch.cuda.is_available() else "cpu"
+models = {  # each entry is (model, threshold)
+    "old": load_trained_model(REPO / "data/mil-r3d18-stage2/best.pt", device),
+    "new": load_trained_model(REPO / "data/ucf-run/stage2/best.pt", device),
+}
+```
+
+- `device` is the graphics card if there is one. `models` holds the old and new model, each with its own threshold.
+
+```python
+results = []
+for row in data.read_split(REPO / "data/ucf-run/splits/ucf_test.csv"):
+    path = REPO / "data" / row["path"]
+    fps, windows = data.clip_windows(path)
+```
+
+- The loop takes one held-out video at a time and lists its windows.
+
+```python
+    # Read every clip once and give it to both models.
+    scores = {name: [] for name in models}
+    for first in range(0, len(windows), 4):
+        clips = torch.stack([data.preprocess_clip(data.read_frames(path, start, end))
+                             for start, end in windows[first:first + 4]]).to(device)
+        with torch.no_grad():
+            for name, (model, _) in models.items():
+                scores[name] += clip_scores(model, clips).sigmoid().tolist()
+```
+
+- Clips are read four at a time and given to both models, so each is decoded only once. `no_grad` means nothing is learned, and `sigmoid` turns a score into a number from 0 to 1.
+
+```python
+    result = {"path": row["path"], "label": int(row["label"]), "windows": len(windows)}
+    for name, (_, threshold) in models.items():
+        best = max(range(len(windows)), key=scores[name].__getitem__)  # most suspicious clip
+        limit = threshold - 1e-4  # small margin for rounding differences
+        result[f"{name}_score"] = round(scores[name][best], 4)
+        result[f"{name}_at_seconds"] = round(windows[best][0] / fps, 1)
+        result[f"{name}_flagged"] = int(scores[name][best] >= limit)
+        result[f"{name}_windows_flagged"] = sum(score >= limit for score in scores[name])
+    results.append(result)
+    print(result, flush=True)
+```
+
+- For each model it keeps the highest score, the second where that clip starts, whether the video is flagged and how many windows pass the threshold.
+- `limit` is the threshold minus a tiny margin, for rounding differences between computers.
+
+```python
+output = REPO / "data/demo-ucf"
+output.mkdir(parents=True, exist_ok=True)
+with open(output / "scores.csv", "w", newline="", encoding="utf-8") as file:
+    writer = csv.DictWriter(file, fieldnames=list(results[0]))
+    writer.writeheader()
+    writer.writerows(results)
+```
+
+- All results are saved to `data/demo-ucf/scores.csv`.
+
+```python
+for name, (_, threshold) in models.items():
+    for label, kind in ((1, "shoplifting"), (0, "normal")):
+        group = [result for result in results if result["label"] == label]
+        flagged = sum(result[f"{name}_flagged"] for result in group)
+        print(f"{name} (threshold {threshold:.4f}): flagged {flagged} of {len(group)} {kind} videos")
+```
+
+- The last loop prints, for each model, how many shoplifting and normal videos it flagged.
 
 ## 5. Concepts
 
