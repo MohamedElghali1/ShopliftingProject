@@ -17,6 +17,7 @@ Dataset: [MNNIT Shoplifting Dataset, version 1](https://data.mendeley.com/datase
 | `docs/CODE_GUIDE.md` | every line of the code, explained |
 | `docs/data_report.md` | dataset inventory and decoding results |
 | `docs/test_results.md` | the final test result |
+| `docs/model_comparison.md` | all four models on MNNIT and UCF-Crime |
 | `docs/error_analysis.md` | mistakes, Grad-CAM, demo and the shared-footage problem |
 | `experiments.csv` | one row per training run |
 
