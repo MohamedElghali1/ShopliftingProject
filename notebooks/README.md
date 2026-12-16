@@ -15,7 +15,7 @@ the [code guide](../docs/CODE_GUIDE.md).
 | [07 - Evaluate](07_evaluate.ipynb) | Understand the metrics and score a saved model |
 | [08 - Tests](08_tests.ipynb) | Run all the tests |
 | [09 - Fine-tune on Kaggle](09_finetune_kaggle.ipynb) | Train and resume R3D-18 Stage 2 on a GPU |
-| [10 - Results and demo](10_analysis_demo.ipynb) | See the test result, the mistakes, a demo video and Grad-CAM |
+| [10 - Results and score plot](10_analysis_demo.ipynb) | See the test result, the mistakes, one video's score over time and Grad-CAM |
 | [11 - Fine-tune layer4](11_finetune.ipynb) | Unfreeze `layer4` and train Stage 2 on your computer |
 
 ## Run them
