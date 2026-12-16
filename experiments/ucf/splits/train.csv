@@ -1,0 +1,255 @@
+path,label,group
+Dataset/Normal/Normal (1).mp4,0,dataset/normal/normal (1).mp4
+Dataset/Normal/Normal (10).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (11).mp4,0,dataset/normal/normal (11).mp4
+Dataset/Normal/Normal (12).mp4,0,dataset/normal/normal (12).mp4
+Dataset/Normal/Normal (15).mp4,0,dataset/normal/normal (15).mp4
+Dataset/Normal/Normal (16).mp4,0,dataset/normal/normal (16).mp4
+Dataset/Normal/Normal (17).mp4,0,dataset/normal/normal (17).mp4
+Dataset/Normal/Normal (18).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (19).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (2).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (20).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (21).mp4,0,dataset/normal/normal (21).mp4
+Dataset/Normal/Normal (22).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (23).mp4,0,dataset/normal/normal (23).mp4
+Dataset/Normal/Normal (24).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (29).mp4,0,dataset/normal/normal (29).mp4
+Dataset/Normal/Normal (3).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (34).mp4,0,dataset/normal/normal (34).mp4
+Dataset/Normal/Normal (39).mp4,0,dataset/normal/normal (39).mp4
+Dataset/Normal/Normal (4).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (44).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (45).mp4,0,dataset/normal/normal (45).mp4
+Dataset/Normal/Normal (46).mp4,0,dataset/normal/normal (45).mp4
+Dataset/Normal/Normal (47).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (48).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (49).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (5).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (50).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (51).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (52).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (53).mp4,0,dataset/normal/normal (18).mp4
+Dataset/Normal/Normal (55).mp4,0,dataset/normal/normal (55).mp4
+Dataset/Normal/Normal (56).mp4,0,dataset/normal/normal (55).mp4
+Dataset/Normal/Normal (57).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (58).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (59).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (6).mp4,0,dataset/normal/normal (6).mp4
+Dataset/Normal/Normal (60).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (61).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (62).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (63).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (64).mp4,0,dataset/normal/normal (22).mp4
+Dataset/Normal/Normal (65).mp4,0,dataset/normal/normal (6).mp4
+Dataset/Normal/Normal (66).mp4,0,dataset/normal/normal (6).mp4
+Dataset/Normal/Normal (67).mp4,0,dataset/normal/normal (6).mp4
+Dataset/Normal/Normal (68).mp4,0,dataset/normal/normal (6).mp4
+Dataset/Normal/Normal (69).mp4,0,dataset/normal/normal (69).mp4
+Dataset/Normal/Normal (75).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (76).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (77).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (78).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (79).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (8).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (80).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (81).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (82).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (83).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (84).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Normal/Normal (85).mp4,0,dataset/normal/normal (11).mp4
+Dataset/Normal/Normal (86).mp4,0,dataset/normal/normal (11).mp4
+Dataset/Normal/Normal (87).mp4,0,dataset/normal/normal (11).mp4
+Dataset/Normal/Normal (88).mp4,0,dataset/normal/normal (88).mp4
+Dataset/Normal/Normal (9).mp4,0,dataset/normal/normal (10).mp4
+Dataset/Shoplifting/Shoplifting (1).mp4,1,dataset/shoplifting/shoplifting (1).mp4
+Dataset/Shoplifting/Shoplifting (11).mp4,1,dataset/normal/normal (21).mp4
+Dataset/Shoplifting/Shoplifting (12).mp4,1,dataset/normal/normal (21).mp4
+Dataset/Shoplifting/Shoplifting (13).mp4,1,dataset/shoplifting/shoplifting (13).mp4
+Dataset/Shoplifting/Shoplifting (14).mp4,1,dataset/normal/normal (69).mp4
+Dataset/Shoplifting/Shoplifting (15).mp4,1,dataset/normal/normal (6).mp4
+Dataset/Shoplifting/Shoplifting (16).mp4,1,dataset/shoplifting/shoplifting (16).mp4
+Dataset/Shoplifting/Shoplifting (17).mp4,1,dataset/shoplifting/shoplifting (17).mp4
+Dataset/Shoplifting/Shoplifting (18).mp4,1,dataset/shoplifting/shoplifting (18).mp4
+Dataset/Shoplifting/Shoplifting (19).mp4,1,dataset/shoplifting/shoplifting (19).mp4
+Dataset/Shoplifting/Shoplifting (20).mp4,1,dataset/shoplifting/shoplifting (20).mp4
+Dataset/Shoplifting/Shoplifting (21).mp4,1,dataset/normal/normal (18).mp4
+Dataset/Shoplifting/Shoplifting (22).mp4,1,dataset/normal/normal (69).mp4
+Dataset/Shoplifting/Shoplifting (23).mp4,1,dataset/shoplifting/shoplifting (20).mp4
+Dataset/Shoplifting/Shoplifting (24).mp4,1,dataset/shoplifting/shoplifting (24).mp4
+Dataset/Shoplifting/Shoplifting (25).mp4,1,dataset/shoplifting/shoplifting (20).mp4
+Dataset/Shoplifting/Shoplifting (26).mp4,1,dataset/shoplifting/shoplifting (26).mp4
+Dataset/Shoplifting/Shoplifting (27).mp4,1,dataset/shoplifting/shoplifting (26).mp4
+Dataset/Shoplifting/Shoplifting (28).mp4,1,dataset/shoplifting/shoplifting (26).mp4
+Dataset/Shoplifting/Shoplifting (32).mp4,1,dataset/shoplifting/shoplifting (32).mp4
+Dataset/Shoplifting/Shoplifting (33).mp4,1,dataset/shoplifting/shoplifting (33).mp4
+Dataset/Shoplifting/Shoplifting (43).mp4,1,dataset/shoplifting/shoplifting (43).mp4
+Dataset/Shoplifting/Shoplifting (45).mp4,1,dataset/shoplifting/shoplifting (45).mp4
+Dataset/Shoplifting/Shoplifting (48).mp4,1,dataset/shoplifting/shoplifting (48).mp4
+Dataset/Shoplifting/Shoplifting (50).mp4,1,dataset/shoplifting/shoplifting (50).mp4
+Dataset/Shoplifting/Shoplifting (51).mp4,1,dataset/shoplifting/shoplifting (26).mp4
+Dataset/Shoplifting/Shoplifting (52).mp4,1,dataset/shoplifting/shoplifting (52).mp4
+Dataset/Shoplifting/Shoplifting (53).mp4,1,dataset/normal/normal (45).mp4
+Dataset/Shoplifting/Shoplifting (54).mp4,1,dataset/normal/normal (45).mp4
+Dataset/Shoplifting/Shoplifting (55).mp4,1,dataset/normal/normal (45).mp4
+Dataset/Shoplifting/Shoplifting (56).mp4,1,dataset/normal/normal (45).mp4
+Dataset/Shoplifting/Shoplifting (57).mp4,1,dataset/normal/normal (45).mp4
+Dataset/Shoplifting/Shoplifting (58).mp4,1,dataset/normal/normal (18).mp4
+Dataset/Shoplifting/Shoplifting (59).mp4,1,dataset/normal/normal (18).mp4
+Dataset/Shoplifting/Shoplifting (6).mp4,1,dataset/shoplifting/shoplifting (6).mp4
+Dataset/Shoplifting/Shoplifting (61).mp4,1,dataset/normal/normal (21).mp4
+Dataset/Shoplifting/Shoplifting (62).mp4,1,dataset/normal/normal (21).mp4
+Dataset/Shoplifting/Shoplifting (63).mp4,1,dataset/normal/normal (21).mp4
+Dataset/Shoplifting/Shoplifting (64).mp4,1,dataset/normal/normal (21).mp4
+Dataset/Shoplifting/Shoplifting (65).mp4,1,dataset/shoplifting/shoplifting (13).mp4
+Dataset/Shoplifting/Shoplifting (66).mp4,1,dataset/shoplifting/shoplifting (13).mp4
+Dataset/Shoplifting/Shoplifting (67).mp4,1,dataset/shoplifting/shoplifting (13).mp4
+Dataset/Shoplifting/Shoplifting (68).mp4,1,dataset/shoplifting/shoplifting (13).mp4
+Dataset/Shoplifting/Shoplifting (69).mp4,1,dataset/shoplifting/shoplifting (69).mp4
+Dataset/Shoplifting/Shoplifting (7).mp4,1,dataset/shoplifting/shoplifting (26).mp4
+Dataset/Shoplifting/Shoplifting (71).mp4,1,dataset/shoplifting/shoplifting (71).mp4
+Dataset/Shoplifting/Shoplifting (72).mp4,1,dataset/shoplifting/shoplifting (71).mp4
+Dataset/Shoplifting/Shoplifting (73).mp4,1,dataset/shoplifting/shoplifting (71).mp4
+Dataset/Shoplifting/Shoplifting (74).mp4,1,dataset/normal/normal (69).mp4
+Dataset/Shoplifting/Shoplifting (75).mp4,1,dataset/normal/normal (69).mp4
+Dataset/Shoplifting/Shoplifting (76).mp4,1,dataset/normal/normal (69).mp4
+Dataset/Shoplifting/Shoplifting (79).mp4,1,dataset/shoplifting/shoplifting (16).mp4
+Dataset/Shoplifting/Shoplifting (8).mp4,1,dataset/normal/normal (45).mp4
+Dataset/Shoplifting/Shoplifting (80).mp4,1,dataset/shoplifting/shoplifting (17).mp4
+Dataset/Shoplifting/Shoplifting (81).mp4,1,dataset/shoplifting/shoplifting (17).mp4
+Dataset/Shoplifting/Shoplifting (82).mp4,1,dataset/shoplifting/shoplifting (17).mp4
+Dataset/Shoplifting/Shoplifting (83).mp4,1,dataset/shoplifting/shoplifting (18).mp4
+Dataset/Shoplifting/Shoplifting (84).mp4,1,dataset/shoplifting/shoplifting (18).mp4
+Dataset/Shoplifting/Shoplifting (85).mp4,1,dataset/shoplifting/shoplifting (18).mp4
+Dataset/Shoplifting/Shoplifting (86).mp4,1,dataset/shoplifting/shoplifting (18).mp4
+Dataset/Shoplifting/Shoplifting (87).mp4,1,dataset/shoplifting/shoplifting (19).mp4
+Dataset/Shoplifting/Shoplifting (9).mp4,1,dataset/normal/normal (45).mp4
+Dataset/Shoplifting/Shoplifting (90).mp4,1,dataset/shoplifting/shoplifting (90).mp4
+Dataset/Shoplifting/Shoplifting (93).mp4,1,dataset/shoplifting/shoplifting (93).mp4
+ucf-crime-shoplifting/Shoplifting040_x264.mp4,1,ucf-crime-shoplifting/shoplifting040_x264.mp4
+ucf-crime-shoplifting/Shoplifting034_x264.mp4,1,ucf-crime-shoplifting/shoplifting034_x264.mp4
+ucf-crime-shoplifting/Shoplifting055_x264.mp4,1,ucf-crime-shoplifting/shoplifting055_x264.mp4
+ucf-crime-shoplifting/Shoplifting024_x264.mp4,1,ucf-crime-shoplifting/shoplifting024_x264.mp4
+ucf-crime-shoplifting/Shoplifting038_x264.mp4,1,ucf-crime-shoplifting/shoplifting038_x264.mp4
+ucf-crime-shoplifting/Shoplifting054_x264.mp4,1,ucf-crime-shoplifting/shoplifting054_x264.mp4
+ucf-crime-shoplifting/Shoplifting039_x264.mp4,1,ucf-crime-shoplifting/shoplifting039_x264.mp4
+ucf-crime-shoplifting/Shoplifting043_x264.mp4,1,ucf-crime-shoplifting/shoplifting043_x264.mp4
+ucf-crime-shoplifting/Shoplifting031_x264.mp4,1,ucf-crime-shoplifting/shoplifting031_x264.mp4
+ucf-crime-shoplifting/Shoplifting026_x264.mp4,1,ucf-crime-shoplifting/shoplifting026_x264.mp4
+ucf-crime-shoplifting/Shoplifting028_x264.mp4,1,ucf-crime-shoplifting/shoplifting028_x264.mp4
+ucf-crime-shoplifting/Shoplifting048_x264.mp4,1,ucf-crime-shoplifting/shoplifting048_x264.mp4
+ucf-crime-shoplifting/Shoplifting052_x264.mp4,1,ucf-crime-shoplifting/shoplifting052_x264.mp4
+ucf-crime-shoplifting/Shoplifting001_x264.mp4,1,ucf-crime-shoplifting/shoplifting001_x264.mp4
+ucf-crime-shoplifting/Shoplifting025_x264.mp4,1,ucf-crime-shoplifting/shoplifting025_x264.mp4
+ucf-crime-shoplifting/Shoplifting020_x264.mp4,1,ucf-crime-shoplifting/shoplifting020_x264.mp4
+ucf-crime-shoplifting/Shoplifting050_x264.mp4,1,ucf-crime-shoplifting/shoplifting050_x264.mp4
+ucf-crime-shoplifting/Shoplifting016_x264.mp4,1,ucf-crime-shoplifting/shoplifting016_x264.mp4
+ucf-crime-shoplifting/Shoplifting044_x264.mp4,1,ucf-crime-shoplifting/shoplifting044_x264.mp4
+ucf-crime-shoplifting/Shoplifting053_x264.mp4,1,ucf-crime-shoplifting/shoplifting053_x264.mp4
+ucf-crime-shoplifting/Shoplifting004_x264.mp4,1,ucf-crime-shoplifting/shoplifting004_x264.mp4
+ucf-crime-shoplifting/Shoplifting033_x264.mp4,1,ucf-crime-shoplifting/shoplifting033_x264.mp4
+ucf-crime-shoplifting/Shoplifting007_x264.mp4,1,ucf-crime-shoplifting/shoplifting007_x264.mp4
+ucf-crime-shoplifting/Shoplifting041_x264.mp4,1,ucf-crime-shoplifting/shoplifting041_x264.mp4
+ucf-crime-shoplifting/Shoplifting008_x264.mp4,1,ucf-crime-shoplifting/shoplifting008_x264.mp4
+ucf-crime-shoplifting/Shoplifting010_x264.mp4,1,ucf-crime-shoplifting/shoplifting010_x264.mp4
+ucf-crime-shoplifting/Shoplifting017_x264.mp4,1,ucf-crime-shoplifting/shoplifting017_x264.mp4
+ucf-crime-shoplifting/Shoplifting019_x264.mp4,1,ucf-crime-shoplifting/shoplifting019_x264.mp4
+ucf-crime-shoplifting/Shoplifting021_x264.mp4,1,ucf-crime-shoplifting/shoplifting021_x264.mp4
+ucf-crime-shoplifting/Shoplifting003_x264.mp4,1,ucf-crime-shoplifting/shoplifting003_x264.mp4
+ucf-crime-shoplifting/Shoplifting009_x264.mp4,1,ucf-crime-shoplifting/shoplifting009_x264.mp4
+ucf-crime-shoplifting/Shoplifting049_x264.mp4,1,ucf-crime-shoplifting/shoplifting049_x264.mp4
+ucf-crime-normal/Normal_Videos_686_x264.mp4,0,ucf-crime-normal/normal_videos_686_x264.mp4
+ucf-crime-normal/Normal_Videos_150_x264.mp4,0,ucf-crime-normal/normal_videos_150_x264.mp4
+ucf-crime-normal/Normal_Videos_884_x264.mp4,0,ucf-crime-normal/normal_videos_884_x264.mp4
+ucf-crime-normal/Normal_Videos_289_x264.mp4,0,ucf-crime-normal/normal_videos_289_x264.mp4
+ucf-crime-normal/Normal_Videos_867_x264.mp4,0,ucf-crime-normal/normal_videos_867_x264.mp4
+ucf-crime-normal/Normal_Videos_352_x264.mp4,0,ucf-crime-normal/normal_videos_352_x264.mp4
+ucf-crime-normal/Normal_Videos_831_x264.mp4,0,ucf-crime-normal/normal_videos_831_x264.mp4
+ucf-crime-normal/Normal_Videos_033_x264.mp4,0,ucf-crime-normal/normal_videos_033_x264.mp4
+ucf-crime-normal/Normal_Videos_939_x264.mp4,0,ucf-crime-normal/normal_videos_939_x264.mp4
+ucf-crime-normal/Normal_Videos_897_x264.mp4,0,ucf-crime-normal/normal_videos_897_x264.mp4
+ucf-crime-normal/Normal_Videos_879_x264.mp4,0,ucf-crime-normal/normal_videos_879_x264.mp4
+ucf-crime-normal/Normal_Videos_606_x264.mp4,0,ucf-crime-normal/normal_videos_606_x264.mp4
+ucf-crime-normal/Normal_Videos_014_x264.mp4,0,ucf-crime-normal/normal_videos_014_x264.mp4
+ucf-crime-normal/Normal_Videos_887_x264.mp4,0,ucf-crime-normal/normal_videos_887_x264.mp4
+ucf-crime-normal/Normal_Videos_931_x264.mp4,0,ucf-crime-normal/normal_videos_931_x264.mp4
+ucf-crime-normal/Normal_Videos_866_x264.mp4,0,ucf-crime-normal/normal_videos_866_x264.mp4
+ucf-crime-normal/Normal_Videos_929_x264.mp4,0,ucf-crime-normal/normal_videos_929_x264.mp4
+ucf-crime-normal/Normal_Videos_891_x264.mp4,0,ucf-crime-normal/normal_videos_891_x264.mp4
+ucf-crime-normal/Normal_Videos_943_x264.mp4,0,ucf-crime-normal/normal_videos_943_x264.mp4
+ucf-crime-normal/Normal_Videos_874_x264.mp4,0,ucf-crime-normal/normal_videos_874_x264.mp4
+ucf-crime-normal/Normal_Videos_603_x264.mp4,0,ucf-crime-normal/normal_videos_603_x264.mp4
+ucf-crime-normal/Normal_Videos_936_x264.mp4,0,ucf-crime-normal/normal_videos_936_x264.mp4
+ucf-crime-normal/Normal_Videos_937_x264.mp4,0,ucf-crime-normal/normal_videos_936_x264.mp4
+ucf-crime-normal/Normal_Videos_892_x264.mp4,0,ucf-crime-normal/normal_videos_892_x264.mp4
+ucf-crime-normal/Normal_Videos_883_x264.mp4,0,ucf-crime-normal/normal_videos_883_x264.mp4
+ucf-crime-normal/Normal_Videos_890_x264.mp4,0,ucf-crime-normal/normal_videos_890_x264.mp4
+ucf-crime-normal/Normal_Videos_932_x264.mp4,0,ucf-crime-normal/normal_videos_932_x264.mp4
+ucf-crime-normal/Normal_Videos_224_x264.mp4,0,ucf-crime-normal/normal_videos_224_x264.mp4
+ucf-crime-normal/Normal_Videos_059_x264.mp4,0,ucf-crime-normal/normal_videos_059_x264.mp4
+ucf-crime-normal/Normal_Videos_913_x264.mp4,0,ucf-crime-normal/normal_videos_913_x264.mp4
+ucf-crime-normal/Normal_Videos_453_x264.mp4,0,ucf-crime-normal/normal_videos_453_x264.mp4
+ucf-crime-normal/Normal_Videos_704_x264.mp4,0,ucf-crime-normal/normal_videos_704_x264.mp4
+ucf-crime-normal/Normal_Videos_871_x264.mp4,0,ucf-crime-normal/normal_videos_871_x264.mp4
+ucf-crime-normal/Normal_Videos_935_x264.mp4,0,ucf-crime-normal/normal_videos_935_x264.mp4
+ucf-crime-normal/Normal_Videos_781_x264.mp4,0,ucf-crime-normal/normal_videos_781_x264.mp4
+ucf-crime-normal/Normal_Videos_182_x264.mp4,0,ucf-crime-normal/normal_videos_182_x264.mp4
+ucf-crime-normal/Normal_Videos_025_x264.mp4,0,ucf-crime-normal/normal_videos_025_x264.mp4
+ucf-crime-normal/Normal_Videos_886_x264.mp4,0,ucf-crime-normal/normal_videos_886_x264.mp4
+ucf-crime-normal/Normal_Videos_478_x264.mp4,0,ucf-crime-normal/normal_videos_478_x264.mp4
+ucf-crime-normal/Normal_Videos_312_x264.mp4,0,ucf-crime-normal/normal_videos_312_x264.mp4
+ucf-crime-normal/Normal_Videos_015_x264.mp4,0,ucf-crime-normal/normal_videos_015_x264.mp4
+ucf-crime-normal/Normal_Videos_926_x264.mp4,0,ucf-crime-normal/normal_videos_926_x264.mp4
+ucf-crime-normal/Normal_Videos_024_x264.mp4,0,ucf-crime-normal/normal_videos_024_x264.mp4
+ucf-crime-normal/Normal_Videos_317_x264.mp4,0,ucf-crime-normal/normal_videos_317_x264.mp4
+ucf-crime-normal/Normal_Videos_927_x264.mp4,0,ucf-crime-normal/normal_videos_927_x264.mp4
+ucf-crime-normal/Normal_Videos_189_x264.mp4,0,ucf-crime-normal/normal_videos_189_x264.mp4
+ucf-crime-normal/Normal_Videos_780_x264.mp4,0,ucf-crime-normal/normal_videos_780_x264.mp4
+ucf-crime-normal/Normal_Videos_877_x264.mp4,0,ucf-crime-normal/normal_videos_877_x264.mp4
+ucf-crime-normal/Normal_Videos_895_x264.mp4,0,ucf-crime-normal/normal_videos_895_x264.mp4
+ucf-crime-normal/Normal_Videos_901_x264.mp4,0,ucf-crime-normal/normal_videos_901_x264.mp4
+ucf-crime-normal/Normal_Videos_923_x264.mp4,0,ucf-crime-normal/normal_videos_923_x264.mp4
+ucf-crime-normal/Normal_Videos_656_x264.mp4,0,ucf-crime-normal/normal_videos_656_x264.mp4
+ucf-crime-normal/Normal_Videos_908_x264.mp4,0,ucf-crime-normal/normal_videos_908_x264.mp4
+ucf-crime-normal/Normal_Videos_941_x264.mp4,0,ucf-crime-normal/normal_videos_941_x264.mp4
+ucf-crime-normal/Normal_Videos_882_x264.mp4,0,ucf-crime-normal/normal_videos_882_x264.mp4
+ucf-crime-normal/Normal_Videos_745_x264.mp4,0,ucf-crime-normal/normal_videos_745_x264.mp4
+ucf-crime-normal/Normal_Videos_070_x264.mp4,0,ucf-crime-normal/normal_videos_070_x264.mp4
+ucf-crime-normal/Normal_Videos_912_x264.mp4,0,ucf-crime-normal/normal_videos_912_x264.mp4
+ucf-crime-normal/Normal_Videos_828_x264.mp4,0,ucf-crime-normal/normal_videos_828_x264.mp4
+ucf-crime-normal/Normal_Videos_027_x264.mp4,0,ucf-crime-normal/normal_videos_027_x264.mp4
+ucf-crime-normal/Normal_Videos_869_x264.mp4,0,ucf-crime-normal/normal_videos_869_x264.mp4
+ucf-crime-normal/Normal_Videos_870_x264.mp4,0,ucf-crime-normal/normal_videos_869_x264.mp4
+ucf-crime-normal/Normal_Videos_875_x264.mp4,0,ucf-crime-normal/normal_videos_875_x264.mp4
+ucf-crime-normal/Normal_Videos_878_x264.mp4,0,ucf-crime-normal/normal_videos_878_x264.mp4
+ucf-crime-normal/Normal_Videos_246_x264.mp4,0,ucf-crime-normal/normal_videos_246_x264.mp4
+ucf-crime-normal/Normal_Videos_873_x264.mp4,0,ucf-crime-normal/normal_videos_873_x264.mp4
+ucf-crime-normal/Normal_Videos_175_x264.mp4,0,ucf-crime-normal/normal_videos_175_x264.mp4
+ucf-crime-normal/Normal_Videos_365_x264.mp4,0,ucf-crime-normal/normal_videos_365_x264.mp4
+ucf-crime-normal/Normal_Videos_417_x264.mp4,0,ucf-crime-normal/normal_videos_417_x264.mp4
+ucf-crime-normal/Normal_Videos_928_x264.mp4,0,ucf-crime-normal/normal_videos_928_x264.mp4
+ucf-crime-normal/Normal_Videos_401_x264.mp4,0,ucf-crime-normal/normal_videos_401_x264.mp4
+ucf-crime-normal/Normal_Videos_896_x264.mp4,0,ucf-crime-normal/normal_videos_896_x264.mp4
+ucf-crime-normal/Normal_Videos_868_x264.mp4,0,ucf-crime-normal/normal_videos_868_x264.mp4
+ucf-crime-normal/Normal_Videos_930_x264.mp4,0,ucf-crime-normal/normal_videos_930_x264.mp4
+ucf-crime-normal/Normal_Videos_247_x264.mp4,0,ucf-crime-normal/normal_videos_247_x264.mp4
+ucf-crime-normal/Normal_Videos_439_x264.mp4,0,ucf-crime-normal/normal_videos_439_x264.mp4
+ucf-crime-normal/Normal_Videos_041_x264.mp4,0,ucf-crime-normal/normal_videos_041_x264.mp4
+ucf-crime-normal/Normal_Videos_900_x264.mp4,0,ucf-crime-normal/normal_videos_900_x264.mp4
+ucf-crime-normal/Normal_Videos_196_x264.mp4,0,ucf-crime-normal/normal_videos_196_x264.mp4
+ucf-crime-normal/Normal_Videos_899_x264.mp4,0,ucf-crime-normal/normal_videos_899_x264.mp4
+ucf-crime-normal/Normal_Videos_938_x264.mp4,0,ucf-crime-normal/normal_videos_938_x264.mp4
+ucf-crime-normal/Normal_Videos_783_x264.mp4,0,ucf-crime-normal/normal_videos_783_x264.mp4
+ucf-crime-normal/Normal_Videos_641_x264.mp4,0,ucf-crime-normal/normal_videos_641_x264.mp4
+ucf-crime-normal/Normal_Videos_944_x264.mp4,0,ucf-crime-normal/normal_videos_944_x264.mp4
+ucf-crime-normal/Normal_Videos_056_x264.mp4,0,ucf-crime-normal/normal_videos_056_x264.mp4
+ucf-crime-normal/Normal_Videos_452_x264.mp4,0,ucf-crime-normal/normal_videos_452_x264.mp4
+ucf-crime-normal/Normal_Videos_881_x264.mp4,0,ucf-crime-normal/normal_videos_881_x264.mp4
+ucf-crime-normal/Normal_Videos_798_x264.mp4,0,ucf-crime-normal/normal_videos_798_x264.mp4
+ucf-crime-normal/Normal_Videos_067_x264.mp4,0,ucf-crime-normal/normal_videos_067_x264.mp4
+ucf-crime-normal/Normal_Videos_885_x264.mp4,0,ucf-crime-normal/normal_videos_885_x264.mp4
+ucf-crime-normal/Normal_Videos_210_x264.mp4,0,ucf-crime-normal/normal_videos_210_x264.mp4
+ucf-crime-normal/Normal_Videos_940_x264.mp4,0,ucf-crime-normal/normal_videos_940_x264.mp4
+ucf-crime-normal/Normal_Videos_909_x264.mp4,0,ucf-crime-normal/normal_videos_909_x264.mp4
+ucf-crime-normal/Normal_Videos_910_x264.mp4,0,ucf-crime-normal/normal_videos_909_x264.mp4
+ucf-crime-normal/Normal_Videos_034_x264.mp4,0,ucf-crime-normal/normal_videos_034_x264.mp4
