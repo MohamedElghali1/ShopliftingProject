@@ -3862,7 +3862,7 @@ if SHOW_ERRORS:
 | 12 | `display(Image(filename=f"{figures}/scores.png"))` | Show every video's score. |
 | 13 | `display(Image(filename=f"{figures}/confusion.png"))` | Show the confusion matrix. |
 
-#### Cell: demo and Grad-CAM (optional)
+#### Cell: score plot and Grad-CAM (optional)
 
 ```python
 SCORE_VIDEO = False
@@ -3870,13 +3870,28 @@ SCORE_VIDEO = False
 if SCORE_VIDEO:
     from IPython.display import Image, display
 
+    import cv2
+    import torch
+
     from src import demo, gradcam
     from src.data import read_split
+    from src.model import load_trained_model
 
     video = DATA_ROOT / read_split("splits/val.csv")[-1]["path"]  # a shoplifting video
     shared = [str(video), "--checkpoint", str(CHECKPOINT), "--output", "data/notebooks/demo"]
-    sys.argv = ["demo", *shared]
-    demo.main()
+
+    capture = cv2.VideoCapture(str(video))
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    capture.release()
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model, threshold = load_trained_model(CHECKPOINT, device)
+    windows = demo.sliding_windows(frame_count, fps, 1.0)
+    probabilities = demo.score_windows(model, video, windows, device)
+    times = [(start + end) / 2 / fps for start, end in windows]
+    Path("data/notebooks/demo").mkdir(parents=True, exist_ok=True)
+    demo.plot_timeline(times, probabilities, threshold, f"data/notebooks/demo/{video.stem}.png")
+
     sys.argv = ["gradcam", *shared]
     gradcam.main()
     display(Image(filename=f"data/notebooks/demo/{video.stem}.png"))
@@ -3888,16 +3903,28 @@ if SCORE_VIDEO:
 | 1 | `SCORE_VIDEO = False` | Off until the trained model is available. |
 | 3 | `if SCORE_VIDEO:` | Run only when switched on. |
 | 4 | `from IPython.display import Image, display` | Import the tools that show a picture under the cell. |
-| 6 | `from src import demo, gradcam` | Import the demo and Grad-CAM scripts. |
-| 7 | `from src.data import read_split` | Import the split reader. |
-| 9 | `video = DATA_ROOT / read_split("splits/val.csv")[-1]["path"]  # a shoplifting video` | Take the last validation video, which is a shoplifting one. The test set is left alone. |
-| 10 | `shared = [str(video), "--checkpoint", str(CHECKPOINT), "--output", "data/notebooks/demo"]` | Both scripts take the same video, model and output folder. |
-| 11 | `sys.argv = ["demo", *shared]` | Set the demo's arguments. |
-| 12 | `demo.main()` | Save the marked-up video, the score plot and the table. |
-| 13 | `sys.argv = ["gradcam", *shared]` | Set the Grad-CAM arguments. |
-| 14 | `gradcam.main()` | Save the picture of where the model looked. |
-| 15 | `display(Image(filename=f"data/notebooks/demo/{video.stem}.png"))` | Show the score over time. |
-| 16 | `display(Image(filename=f"data/notebooks/demo/gradcam_{video.stem}.png"))` | Show the Grad-CAM picture. |
+| 6 | `import cv2` | Import OpenCV to read the video details. |
+| 7 | `import torch` | Import PyTorch. |
+| 9 | `from src import demo, gradcam` | Import the demo and Grad-CAM functions. |
+| 10 | `from src.data import read_split` | Import the split reader. |
+| 11 | `from src.model import load_trained_model` | Import the model loader. |
+| 13 | `video = DATA_ROOT / read_split("splits/val.csv")[-1]["path"]  # a shoplifting video` | Take the last validation video, which is a shoplifting one. The test set is left alone. |
+| 14 | `shared = [str(video), "--checkpoint", str(CHECKPOINT), "--output", "data/notebooks/demo"]` | The video, model and output folder for Grad-CAM. |
+| 16 | `capture = cv2.VideoCapture(str(video))` | Open the video. |
+| 17 | `fps = capture.get(cv2.CAP_PROP_FPS)` | Frames per second. |
+| 18 | `frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))` | Number of frames. |
+| 19 | `capture.release()` | Close the video. |
+| 20 | `device = "cuda" if torch.cuda.is_available() else "cpu"` | Use the GPU if there is one. |
+| 21 | `model, threshold = load_trained_model(CHECKPOINT, device)` | Load the model and its threshold. |
+| 22 | `windows = demo.sliding_windows(frame_count, fps, 1.0)` | Cut two-second windows, starting one second apart. |
+| 23 | `probabilities = demo.score_windows(model, video, windows, device)` | Score every window. |
+| 24 | `times = [(start + end) / 2 / fps for start, end in windows]` | The middle of each window, in seconds. |
+| 25 | `Path("data/notebooks/demo").mkdir(parents=True, exist_ok=True)` | Create the output folder. |
+| 26 | `demo.plot_timeline(times, probabilities, threshold, f"data/notebooks/demo/{video.stem}.png")` | Draw the score over time with the threshold line. No video is written. |
+| 28 | `sys.argv = ["gradcam", *shared]` | Set the Grad-CAM arguments. |
+| 29 | `gradcam.main()` | Save the picture of where the model looked. |
+| 30 | `display(Image(filename=f"data/notebooks/demo/{video.stem}.png"))` | Show the score over time. |
+| 31 | `display(Image(filename=f"data/notebooks/demo/gradcam_{video.stem}.png"))` | Show the Grad-CAM picture. |
 
 ### 4.31 `experiments/ucf/download_ucf.py`
 
