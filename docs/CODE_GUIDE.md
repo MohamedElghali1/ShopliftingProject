@@ -1950,6 +1950,8 @@ if Path("/kaggle/input").is_dir():
 | 14 | `if Path("/kaggle/input").is_dir():` | This folder exists only on Kaggle. |
 | 15 | `DATA_ROOT = next(Path("/kaggle/input").rglob("Dataset")).parent` | Search the attached datasets for the folder named `Dataset` and use the folder that holds it. `next` takes the first match. |
 
+No notebook imports from `src/`. Where one needs code from an earlier step, it writes that code out under the heading "Building blocks from earlier steps", explained in the section for the file it matches. A change to such a function must be made in every copy.
+
 ### 4.14 `notebooks/01_inspect_data.ipynb`
 
 Shows the code of `src/inspect_data.py`, one step per cell with a short explanation, followed by the cells that try it. The code is explained line by line in the section for each file. `tests/test_notebooks.py` checks that the functions match.
@@ -3739,7 +3741,7 @@ for name, (_, threshold) in models.items():
 
 ### 4.35 `tests/test_notebooks.py`
 
-The notebooks repeat the code of the `.py` files. This test fails when a function or class differs, so change both together. It does not compare imports, settings or the cells that try the code.
+The notebooks repeat the code of the `.py` files. These tests fail when a function or class differs or is missing, so change both together, and when a notebook imports from `src/`. It does not compare imports, settings or the cells that try the code.
 
 ```python
 """The notebooks repeat the code of the .py files, so check that the two still match."""
@@ -3775,6 +3777,29 @@ def test_notebooks_match_source():
         for module in modules:
             for item in definitions(Path(f"src/{module}.py").read_text(encoding="utf-8")):
                 assert item in shown, f"{name} differs from src/{module}.py"
+
+
+def test_notebooks_run_without_src():
+    for path in Path("notebooks").glob("*.ipynb"):
+        for cell in json.loads(path.read_text(encoding="utf-8"))["cells"]:
+            if cell["cell_type"] == "code":
+                source = "".join(cell["source"])
+                assert "from src" not in source and "import src" not in source, path.name
+
+
+def test_copied_code_matches_source():
+    """Every copy in notebooks 01-10 must equal a function or class of the same name in src/."""
+    originals = {}
+    for module in Path("src").glob("*.py"):
+        for node in ast.parse(module.read_text(encoding="utf-8")).body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                originals.setdefault(node.name, set()).add(ast.dump(node))
+    for name in NOTEBOOKS:
+        for cell in json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]:
+            if cell["cell_type"] == "code":
+                for node in ast.parse("".join(cell["source"])).body:
+                    if getattr(node, "name", None) in originals:
+                        assert ast.dump(node) in originals[node.name], f"{name}: {node.name}"
 ```
 
 | Line | Code | What it does |
@@ -3806,6 +3831,25 @@ def test_notebooks_match_source():
 | 31 | `for module in modules:` | one by one. |
 | 32 | `for item in definitions(Path(f"src/{module}.py").read_text(encoding="utf-8")):` | Go through the files this notebook shows. |
 | 33 | `assert item in shown, f"{name} differs from src/{module}.py"` | Take each function or class in the file. |
+| 36 | `def test_notebooks_run_without_src():` | A second test: no notebook may need the `.py` files. |
+| 37 | `for path in Path("notebooks").glob("*.ipynb"):` | Go through every notebook. |
+| 38 | `for cell in json.loads(path.read_text(encoding="utf-8"))["cells"]:` | Go through its cells. |
+| 39 | `if cell["cell_type"] == "code":` | Skip the text cells. |
+| 40 | `source = "".join(cell["source"])` | Join the cell's lines into one text. |
+| 41 | `assert "from src" not in source and "import src" not in source, path.name` | Fail if the cell imports from `src`, and name the notebook. |
+| 44 | `def test_copied_code_matches_source():` | A third test: copied code must not drift from the original. |
+| 45 | `"""Every copy in notebooks 01-10 must equal a function or class of the same name in src/."""` | Its description. |
+| 46 | `originals = {}` | Will hold every function and class in `src/`, by name. |
+| 47 | `for module in Path("src").glob("*.py"):` | Go through the `.py` files. |
+| 48 | `for node in ast.parse(module.read_text(encoding="utf-8")).body:` | Read each top-level piece of code. |
+| 49 | `if isinstance(node, (ast.FunctionDef, ast.ClassDef)):` | Keep only functions and classes. |
+| 50 | `originals.setdefault(node.name, set()).add(ast.dump(node))` | Store it under its name. Two files may use the same name, so keep all versions. |
+| 51 | `for name in NOTEBOOKS:` | Go through notebooks 01 to 10. |
+| 52 | `for cell in json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]:` | Read the notebook's cells. |
+| 53 | `if cell["cell_type"] == "code":` | Skip the text cells. |
+| 54 | `for node in ast.parse("".join(cell["source"])).body:` | Read each top-level piece of code in the cell. |
+| 55 | `if getattr(node, "name", None) in originals:` | Is there something in `src/` with this name? |
+| 56 | `assert ast.dump(node) in originals[node.name], f"{name}: {node.name}"` | Then the notebook's copy must match it. |
 
 ### 4.36 `notebooks/11_ucf_experiment.ipynb`
 
@@ -3818,7 +3862,7 @@ An extra experiment, not the official model. It starts with the shared setup cel
 | `RUN_TRAINING` | `train_ucf.py` | 4.33 |
 | `RUN_SCORING` | `score.py` | 4.34 |
 
-The training cell ends with `os.chdir(REPO)`, which goes back to the project folder, because the script moves into `data/ucf-run/`. `tests/test_notebooks.py` does not check this notebook.
+The training cell ends with `os.chdir(REPO)`, which goes back to the project folder, because the script moves into `data/ucf-run/`. Because both training scripts are in one notebook, some functions are renamed so they do not overwrite each other (`main` becomes `train_main` or `finetune_main`, and fine-tuning's `train_epoch` becomes `finetune_epoch`). The tests only check that this notebook does not import from `src/`, not that its copies match.
 
 ## 5. Concepts
 
