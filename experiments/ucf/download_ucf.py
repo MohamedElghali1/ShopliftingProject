@@ -1,33 +1,44 @@
-import hashlib, json, re, shutil, sys, urllib.parse, urllib.request
+"""Download the UCF-Crime videos used in this experiment (about 7.4 GB) into data/."""
+
+import hashlib
+import json
+import re
+import shutil
+import sys
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
+SITE = "https://huggingface.co"
 REPO = "mteb/ucf-crime"
-FOLDER = "videos/Shoplifting"
-out = Path(sys.argv[1])
+# Folder on the website, local folder, number of videos, size limit in bytes, file name pattern.
+PARTS = [
+    ("videos/Shoplifting", "data/ucf-crime-shoplifting", 50, 2_700_000_000,
+     r"Shoplifting\d{3}_x264\.mp4"),
+    ("videos/Testing_Normal", "data/ucf-crime-normal", 150, 4_800_000_000,
+     r"Normal_Videos_\d{3}_x264\.mp4"),
+]
 
-with urllib.request.urlopen(f"https://huggingface.co/api/datasets/{REPO}/tree/main/{FOLDER}") as r:
-    files = [f for f in json.load(r) if f["type"] == "file"]
-total = sum(f["size"] for f in files)
-print(f"{len(files)} files, {total} bytes; free {shutil.disk_usage(out.parent).free} bytes", flush=True)
-if len(files) != 50 or total > 2_700_000_000:
-    sys.exit("listing differs from what was approved")
+for folder, local, count, limit, pattern in PARTS:
+    with urllib.request.urlopen(f"{SITE}/api/datasets/{REPO}/tree/main/{folder}") as response:
+        files = [item for item in json.load(response) if item["type"] == "file"]
+    if len(files) != count or sum(item["size"] for item in files) > limit:
+        sys.exit(f"{folder} is not what this experiment used")
 
-out.mkdir(exist_ok=True)
-bad = []
-for number, f in enumerate(files, 1):
-    name = f["path"].rsplit("/", 1)[-1]
-    if not re.fullmatch(r"Shoplifting\d{3}_x264\.mp4", name):
-        sys.exit(f"unexpected file name: {name!r}")
-    target = out / name
-    if not target.exists():
-        part = out / (name + ".part")
-        url = f"https://huggingface.co/datasets/{REPO}/resolve/main/{FOLDER}/{urllib.parse.quote(name)}"
-        with urllib.request.urlopen(url, timeout=120) as r, open(part, "wb") as w:
-            shutil.copyfileobj(r, w, 1 << 20)
-        part.replace(target)
-    digest = hashlib.sha256(target.read_bytes()).hexdigest()
-    ok = target.stat().st_size == f["size"] and digest == f.get("lfs", {}).get("oid")
-    if not ok:
-        bad.append(name)
-    print(f"{number}/{len(files)} {name} {target.stat().st_size} {'ok' if ok else 'MISMATCH'}", flush=True)
-print("mismatched:", bad)
+    out = Path(local)
+    out.mkdir(parents=True, exist_ok=True)
+    for number, item in enumerate(files, start=1):
+        name = item["path"].rsplit("/", 1)[-1]
+        if not re.fullmatch(pattern, name):
+            sys.exit(f"unexpected file name: {name!r}")
+        target = out / name
+        if not target.exists():
+            part = out / (name + ".part")  # renamed only after the whole file has arrived
+            url = f"{SITE}/datasets/{REPO}/resolve/main/{folder}/{urllib.parse.quote(name)}"
+            with urllib.request.urlopen(url, timeout=120) as response, open(part, "wb") as file:
+                shutil.copyfileobj(response, file)
+            part.replace(target)
+        # The website publishes a SHA-256 checksum for every video.
+        if hashlib.sha256(target.read_bytes()).hexdigest() != item["lfs"]["oid"]:
+            sys.exit(f"{target} is damaged: delete it and run again")
+        print(f"{number}/{count} {name} ok", flush=True)
