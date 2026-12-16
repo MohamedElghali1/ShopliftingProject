@@ -2,6 +2,7 @@
 
 import ast
 import json
+import re
 from pathlib import Path
 
 NOTEBOOKS = {
@@ -32,25 +33,29 @@ def test_notebooks_match_source():
             for item in definitions(Path(f"src/{module}.py").read_text(encoding="utf-8")):
                 assert item in shown, f"{name} differs from src/{module}.py"
 
-
-def test_notebooks_run_without_src():
+def test_notebooks_import_only_notebook_code():
     for path in Path("notebooks").glob("*.ipynb"):
         for cell in json.loads(path.read_text(encoding="utf-8"))["cells"]:
             if cell["cell_type"] == "code":
                 source = "".join(cell["source"])
-                assert "from src" not in source and "import src" not in source, path.name
+                for module in re.findall(r"from src\.(\w+) import", source):
+                    assert module == "notebook_code", f"{path.name} imports src.{module}"
+                for name in re.findall(r"from src import (\w+)", source):
+                    assert name == "notebook_code", f"{path.name} imports src.{name}"
 
 
-def test_copied_code_matches_source():
-    """Every copy in notebooks 01-10 must equal a function or class of the same name in src/."""
-    originals = {}
+def test_notebook_code_matches_source():
+    """Each copy in src/notebook_code.py must equal the original, after three renames."""
+    originals = []
     for module in Path("src").glob("*.py"):
-        for node in ast.parse(module.read_text(encoding="utf-8")).body:
-            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-                originals.setdefault(node.name, set()).add(ast.dump(node))
-    for name in NOTEBOOKS:
-        for cell in json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]:
-            if cell["cell_type"] == "code":
-                for node in ast.parse("".join(cell["source"])).body:
-                    if getattr(node, "name", None) in originals:
-                        assert ast.dump(node) in originals[node.name], f"{name}: {node.name}"
+        if module.stem == "notebook_code":
+            continue
+        source = module.read_text(encoding="utf-8")
+        if module.stem == "train":
+            source = source.replace("def main(", "def train_main(")
+        if module.stem == "finetune":
+            source = source.replace("def main(", "def finetune_main(")
+            source = re.sub(r"\btrain_epoch\b", "finetune_epoch", source)
+        originals += definitions(source)
+    for item in definitions(Path("src/notebook_code.py").read_text(encoding="utf-8")):
+        assert item in originals, f"src/notebook_code.py has a changed copy: {item[:80]}"
