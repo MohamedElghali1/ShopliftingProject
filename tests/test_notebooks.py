@@ -31,3 +31,26 @@ def test_notebooks_match_source():
         for module in modules:
             for item in definitions(Path(f"src/{module}.py").read_text(encoding="utf-8")):
                 assert item in shown, f"{name} differs from src/{module}.py"
+
+
+def test_notebooks_run_without_src():
+    for path in Path("notebooks").glob("*.ipynb"):
+        for cell in json.loads(path.read_text(encoding="utf-8"))["cells"]:
+            if cell["cell_type"] == "code":
+                source = "".join(cell["source"])
+                assert "from src" not in source and "import src" not in source, path.name
+
+
+def test_copied_code_matches_source():
+    """Every copy in notebooks 01-10 must equal a function or class of the same name in src/."""
+    originals = {}
+    for module in Path("src").glob("*.py"):
+        for node in ast.parse(module.read_text(encoding="utf-8")).body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                originals.setdefault(node.name, set()).add(ast.dump(node))
+    for name in NOTEBOOKS:
+        for cell in json.loads(Path(f"notebooks/{name}.ipynb").read_text(encoding="utf-8"))["cells"]:
+            if cell["cell_type"] == "code":
+                for node in ast.parse("".join(cell["source"])).body:
+                    if getattr(node, "name", None) in originals:
+                        assert ast.dump(node) in originals[node.name], f"{name}: {node.name}"
