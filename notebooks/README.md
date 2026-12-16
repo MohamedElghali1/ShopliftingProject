@@ -1,7 +1,8 @@
 # Notebooks
 
-Each notebook runs one part of the project step by step. The code itself lives in
-[`src/`](../src/), so there is only one copy to study. Every line is explained in
+Each notebook runs one part of the project step by step. Notebooks 01 to 08 and 10
+show the code itself, copied from [`src/`](../src/). The scripts and tests still
+use `src/`, so change both together; `tests/test_notebooks.py` checks that they match. Every line is explained in
 the [code guide](../docs/CODE_GUIDE.md).
 
 | Notebook | What it does |
@@ -16,6 +17,7 @@ the [code guide](../docs/CODE_GUIDE.md).
 | [08 - Evaluate](08_evaluate.ipynb) | Understand the metrics and score a saved model |
 | [09 - Tests](09_tests.ipynb) | Run all the tests |
 | [10 - Results and score plot](10_analysis_demo.ipynb) | See the test result, the mistakes, one video's score over time and Grad-CAM |
+| [11 - UCF-Crime experiment](11_ucf_experiment.ipynb) | Extra: add UCF-Crime videos and compare |
 
 ## Run them
 
