@@ -24,12 +24,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-
-# ======================================================================
-# Data: read the split lists and load clips  (src/data.py)
-# ======================================================================
-
-
 CLIP_SECONDS = 2.0
 NUM_FRAMES = 16
 RESIZE_HEIGHT = 128
@@ -42,13 +36,11 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
 def read_split(split_csv):
-    """Return the rows of a split file. Each row has a path, a label and a group."""
     with open(split_csv, newline="", encoding="utf-8-sig") as file:
         return list(csv.DictReader(file))
 
 
 def clip_windows(video_path):
-    """Return the video's frame rate and its list of (start_frame, end_frame) windows."""
     capture = cv2.VideoCapture(str(video_path))
     fps = capture.get(cv2.CAP_PROP_FPS)
     frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -59,7 +51,7 @@ def clip_windows(video_path):
     length = min(round(CLIP_SECONDS * fps), frame_count)
     starts = list(range(0, frame_count - length + 1, length))
     if starts[-1] + length < frame_count:
-        starts.append(frame_count - length)  # one more window so the ending is not lost
+        starts.append(frame_count - length)  
     return fps, [(start, start + length) for start in starts]
 
 
