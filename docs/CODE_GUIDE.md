@@ -48,7 +48,7 @@ The [notebooks](../notebooks/) run the same code step by step. Open them in Jupy
 
 `train` prints one line per epoch (`epoch 01  train_loss=…  val_loss=…  val_f1=…  threshold=…`) followed by the metrics. Each model writes `best.pt`, `validation_metrics.json`, `validation_windows.csv` and two feature files to its own folder, `data/mil-r3d18/` or `data/mil-resnet18/`.
 
-`finetune` also writes `latest.pt` with the optimizer and scaler state needed to resume. The default Stage 2 directory is `data/mil-r3d18-stage2/`. The Kaggle notebook uses `/kaggle/working/stage2` so its checkpoints can be saved as outputs.
+`finetune` also writes `latest.pt` with the optimizer and scaler state needed to resume. The default Stage 2 directory is `data/mil-r3d18-stage2/`.
 
 ## 3. Python you need to read this code
 
@@ -1912,7 +1912,7 @@ __pycache__/
 
 ### 4.13 Notebook setup cell
 
-Notebooks 01 through 08 start with this same cell, so it is explained once. It lets the notebook find the project code and videos. Notebook 09 has its own setup for the private Kaggle inputs.
+The notebooks start with this same cell, so it is explained once. It lets the notebook find the project code and videos.
 
 #### Setup cell
 
@@ -2651,127 +2651,86 @@ if __name__ == "__main__":
 | 150 | `if __name__ == "__main__":` | True when Python runs this file as a module instead of importing it. |
 | 151 | `main()` | Run the command-line entry point. |
 
-### 4.23 `notebooks/09_finetune_kaggle.ipynb`
+### 4.23 `notebooks/11_finetune.ipynb`
 
-Clone the private repo and run Stage 2 with the private inputs.
+Unfreeze `layer4` and run Stage 2 on your own computer. The first cell is the shared setup cell of the other notebooks.
 
-#### Cell: Settings
+#### Cell: unfreeze layer4
+
+```python
+from src.model import build_model
+
+model = build_model()
+for parameter in model.layer4.parameters():
+    parameter.requires_grad = True
+
+for name, part in model.named_children():
+    trainable = sum(p.numel() for p in part.parameters() if p.requires_grad)
+    print(f"{name:8} trainable weights: {trainable:,}")
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `from src.model import build_model` | Import the model builder. |
+| 3 | `model = build_model()` | Load R3D-18 with everything frozen except the new head. |
+| 4 | `for parameter in model.layer4.parameters():` | Go through the weights of the last block. |
+| 5 | `parameter.requires_grad = True` | Let training change them. |
+| 7 | `for name, part in model.named_children():` | Go through the parts of the model. |
+| 8 | `trainable = sum(p.numel() for p in part.parameters() if p.requires_grad)` | Count the weights that can change. |
+| 9 | `print(f"{name:8} trainable weights: {trainable:,}")` | Show the count, so only `layer4` and `fc` are above zero. |
+
+#### Cell: one training epoch
+
+```python
+import inspect
+
+from src import finetune
+
+print(inspect.getsource(finetune.train_epoch))
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `import inspect` | Import the tool that reads source code. |
+| 3 | `from src import finetune` | Import the Stage 2 script. |
+| 5 | `print(inspect.getsource(finetune.train_epoch))` | Show the function that trains one epoch. |
+
+#### Cell: the full training run
+
+```python
+print(inspect.getsource(finetune.fit))
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `print(inspect.getsource(finetune.fit))` | Show the function that runs all epochs and saves checkpoints. |
+
+#### Cell: train (optional)
 
 ```python
 RUN_STAGE2 = False
 RESUME = False
 EPOCHS = 12
-BRANCH = "main"
-```
 
-| Line | Code | What it does |
-| ---: | --- | --- |
-| 1 | `RUN_STAGE2 = False` | Keep slow work off until the inputs and GPU are available. |
-| 2 | `RESUME = False` | Start a new run by default. Set this to `True` to resume. |
-| 3 | `EPOCHS = 12` | Limit the run to 12 total epochs. |
-| 4 | `BRANCH = "main"` | Clone the `main` branch. |
-
-#### Cell: Code and dataset
-
-```python
 if RUN_STAGE2:
-    import os
-    import subprocess
-    import sys
-    from base64 import b64encode
-    from pathlib import Path
-    from zipfile import ZipFile
-
-    from kaggle_secrets import UserSecretsClient
-
-    repo = Path("/tmp/ShopliftingProject")
-    if not repo.is_dir():
-        token = UserSecretsClient().get_secret("GITHUB_TOKEN")
-        auth = b64encode(f"x-access-token:{token}".encode()).decode()
-        env = dict(os.environ, GIT_CONFIG_COUNT="1",
-                   GIT_CONFIG_KEY_0="http.https://github.com/.extraheader",
-                   GIT_CONFIG_VALUE_0=f"Authorization: Basic {auth}")
-        url = "https://github.com/MohamedElghali1/ShopliftingProject.git"
-        subprocess.run(["git", "clone", "--branch", BRANCH, url, str(repo)], env=env, check=True)
-
-    inputs = Path("/kaggle/input")
-    dataset = next((p for p in inputs.rglob("Dataset") if (p / "Normal").is_dir()), None)
-    data_root = dataset.parent if dataset else Path("/tmp/mnnit")
-    if not (data_root / "Dataset").is_dir():
-        with ZipFile(next(inputs.rglob("Dataset.zip"))) as archive:
-            archive.extractall(data_root)
-    stage1 = next(inputs.rglob("stage1.pt"))
-```
-
-| Line | Code | What it does |
-| ---: | --- | --- |
-| 1 | `if RUN_STAGE2:` | Run setup only when training is enabled. |
-| 2 | `import os` | Import the environment and working-folder functions. |
-| 3 | `import subprocess` | Import the function that can run Git. |
-| 4 | `import sys` | Import Python’s path and argument settings for the training cell. |
-| 5 | `from base64 import b64encode` | Import the encoder for Git’s HTTP authentication header. |
-| 6 | `from pathlib import Path` | Import filesystem paths. |
-| 7 | `from zipfile import ZipFile` | Import the ZIP reader for the original dataset archive. |
-| 9 | `from kaggle_secrets import UserSecretsClient` | Import the Kaggle helper that reads a secret granted to this notebook. |
-| 11 | `repo = Path("/tmp/ShopliftingProject")` | Put the cloned source in temporary storage. |
-| 12 | `if not repo.is_dir():` | Clone only if the folder does not already exist in the session. |
-| 13 | `token = UserSecretsClient().get_secret("GITHUB_TOKEN")` | Read the repository credential from Kaggle Secrets. |
-| 14 | `auth = b64encode(f"x-access-token:{token}".encode()).decode()` | Put the credential in the encoding GitHub expects for HTTP Basic authentication. |
-| 15 | `env = dict(os.environ, GIT_CONFIG_COUNT="1",` | Copy the environment and add one temporary Git configuration entry. |
-| 16 | `GIT_CONFIG_KEY_0="http.https://github.com/.extraheader",` | Set that entry to send an authentication header only to GitHub. |
-| 17 | `GIT_CONFIG_VALUE_0=f"Authorization: Basic {auth}")` | Supply the header in the child process environment, keeping it out of the URL and notebook source. |
-| 18 | `url = "https://github.com/MohamedElghali1/ShopliftingProject.git"` | Set the normal GitHub HTTPS URL. |
-| 19 | `subprocess.run(["git", "clone", "--branch", BRANCH, url, str(repo)], env=env, check=True)` | Clone the chosen branch. `check=True` stops this cell if the clone fails. |
-| 21 | `inputs = Path("/kaggle/input")` | Locate Kaggle’s attached inputs. |
-| 22 | `dataset = next((p for p in inputs.rglob("Dataset") if (p / "Normal").is_dir()), None)` | Search for the extracted `Dataset` directory by looking for its Normal folder. |
-| 23 | `data_root = dataset.parent if dataset else Path("/tmp/mnnit")` | Use the parent of an extracted dataset or a temporary extraction folder. |
-| 24 | `if not (data_root / "Dataset").is_dir():` | Extract only if the video directory is still missing. |
-| 25 | `with ZipFile(next(inputs.rglob("Dataset.zip"))) as archive:` | Open the original archive from the private input. |
-| 26 | `archive.extractall(data_root)` | Extract the dataset into the temporary folder. |
-| 27 | `stage1 = next(inputs.rglob("stage1.pt"))` | Locate the Stage 1 checkpoint by filename in the attached inputs. |
-
-#### Cell: Train or resume
-
-```python
-if RUN_STAGE2:
-    from shutil import copyfile
-
-    os.chdir(repo)
-    sys.path.insert(0, str(repo))
-    from src.finetune import main
-
-    output = Path("/kaggle/working/stage2")
-    if RESUME and not (output / "latest.pt").is_file():
-        previous = next(inputs.rglob("latest.pt")).parent
-        output.mkdir(parents=True, exist_ok=True)
-        for name in ("best.pt", "latest.pt"):
-            copyfile(previous / name, output / name)
-
-    sys.argv = ["finetune", "--data-root", str(data_root), "--stage1", str(stage1),
-                "--output", str(output), "--epochs", str(EPOCHS)]
+    sys.argv = ["finetune", "--data-root", str(DATA_ROOT), "--epochs", str(EPOCHS),
+                "--output", "data/notebooks/mil-r3d18-stage2"]
     if RESUME:
         sys.argv.append("--resume")
-    main()
+    finetune.main()
 ```
 
 | Line | Code | What it does |
 | ---: | --- | --- |
-| 1 | `if RUN_STAGE2:` | Run Stage 2 only when enabled. |
-| 2 | `from shutil import copyfile` | Import the function that copies checkpoints from the read-only input. |
-| 4 | `os.chdir(repo)` | Move to the checkout so the split paths are available. |
-| 5 | `sys.path.insert(0, str(repo))` | Allow Python to import `src` from the checkout. |
-| 6 | `from src.finetune import main` | Import the project’s usual Stage 2 entry point. |
-| 8 | `output = Path("/kaggle/working/stage2")` | Put checkpoints and reports in the outputs Kaggle saves. |
-| 9 | `if RESUME and not (output / "latest.pt").is_file():` | Restore prior outputs only when resuming and the current session has no latest checkpoint. |
-| 10 | `previous = next(inputs.rglob("latest.pt")).parent` | Locate the attached previous output by its latest checkpoint. |
-| 11 | `output.mkdir(parents=True, exist_ok=True)` | Create the current output folder. |
-| 12 | `for name in ("best.pt", "latest.pt"):` | Copy both the selected model and the latest resume state. |
-| 13 | `copyfile(previous / name, output / name)` | Copy each file from the previous output into the current working directory. |
-| 15 | `sys.argv = ["finetune", "--data-root", str(data_root), "--stage1", str(stage1),` | Pass the mounted dataset and Stage 1 paths to the normal CLI. |
-| 16 | `"--output", str(output), "--epochs", str(EPOCHS)]` | Set the output path and total epoch limit. |
-| 17 | `if RESUME:` | Enable the resume flag when requested. |
-| 18 | `sys.argv.append("--resume")` | Add the `--resume` option to these arguments. |
-| 19 | `main()` | Run the project’s normal Stage 2 training code. |
+| 1 | `RUN_STAGE2 = False` | Off by default because training is slow. |
+| 2 | `RESUME = False` | Set to `True` to continue an earlier run. |
+| 3 | `EPOCHS = 12` | Total epoch limit. |
+| 5 | `if RUN_STAGE2:` | Run only when switched on. |
+| 6 | `sys.argv = ["finetune", "--data-root", str(DATA_ROOT), "--epochs", str(EPOCHS),` | Pass the data folder and epoch limit to the script. |
+| 7 | `"--output", "data/notebooks/mil-r3d18-stage2"]` | Save under `data/notebooks/`, so the existing model is kept. |
+| 8 | `if RESUME:` | Check the resume switch. |
+| 9 | `sys.argv.append("--resume")` | Add the `--resume` option. |
+| 10 | `finetune.main()` | Run Stage 2. |
 
 ### 4.24 `src/errors.py`
 
@@ -4313,9 +4272,8 @@ for name, (_, threshold) in models.items():
 | `FileExistsError` in `make_splits` | expected: the splits are already saved |
 | results look stale after replacing videos | delete `train-features.pt` and `val-features.pt` |
 | the evaluation command cannot find `best.pt` | use the same `--model` and any custom `--output` you used for training |
-| Stage 2 cannot find the Stage 1 checkpoint | pass `--stage1` with the path to the frozen R3D-18 head, or attach the private `stage1.pt` input on Kaggle |
-| Kaggle cannot clone the private repository | enable internet and grant the notebook access to its `GITHUB_TOKEN` secret |
-| Stage 2 resume cannot find `latest.pt` | use the previous Stage 2 output folder, or attach the saved Kaggle outputs with `best.pt` and `latest.pt` |
+| Stage 2 cannot find the Stage 1 checkpoint | pass `--stage1` with the path to the frozen R3D-18 head |
+| Stage 2 resume cannot find `latest.pt` | use the previous Stage 2 output folder |
 
 ## 7. Questions an examiner might ask
 
