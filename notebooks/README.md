@@ -1,9 +1,7 @@
 # Notebooks
 
-Each notebook runs one part of the project step by step. Notebooks 01 to 08 and 10
-show the code itself, copied from [`src/`](../src/). The scripts and tests still
-use `src/`, so change both together; `tests/test_notebooks.py` checks that they match. Every line is explained in
-the [code guide](../docs/CODE_GUIDE.md).
+The notebooks are the main way to read this project. Each one takes one step, explains it,
+and runs it. The [code guide](../docs/CODE_GUIDE.md) goes through the code line by line.
 
 | Notebook | What it does |
 | --- | --- |
