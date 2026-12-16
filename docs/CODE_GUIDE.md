@@ -2013,6 +2013,26 @@ print("No group is shared between splits.")
 | 14 | `assert {video["group"] for video in first}.isdisjoint(video["group"] for video in second)` | Their groups must have nothing in common. |
 | 15 | `print("No group is shared between splits.")` | Reached only if every check passed. |
 
+#### Cell: check for shared footage (optional)
+
+```python
+CHECK_OVERLAP = False
+
+if CHECK_OVERLAP:
+    from src import check_overlap
+
+    sys.argv = ["check_overlap", "--data-root", str(DATA_ROOT)]
+    check_overlap.main()
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `CHECK_OVERLAP = False` | Off by default, because comparing every pair is slow. |
+| 3 | `if CHECK_OVERLAP:` | Run the check only when switched on. |
+| 4 | `from src import check_overlap` | Import the script that compares videos. |
+| 6 | `sys.argv = ["check_overlap", "--data-root", str(DATA_ROOT)]` | Set its arguments. Without `--write-groups` it only reports. |
+| 7 | `check_overlap.main()` | Print every overlapping pair that crosses a split border, and the total. |
+
 ### 4.16 `notebooks/03_data.ipynb`
 
 See what the model receives. Uses `src/data.py`. Needs the dataset.
@@ -2637,7 +2657,7 @@ Clone the private repo and run Stage 2 with the private inputs.
 RUN_STAGE2 = False
 RESUME = False
 EPOCHS = 12
-BRANCH = "phase-6/r3d18-finetune"
+BRANCH = "main"
 ```
 
 | Line | Code | What it does |
@@ -2645,7 +2665,7 @@ BRANCH = "phase-6/r3d18-finetune"
 | 1 | `RUN_STAGE2 = False` | Keep slow work off until the inputs and GPU are available. |
 | 2 | `RESUME = False` | Start a new run by default. Set this to `True` to resume. |
 | 3 | `EPOCHS = 12` | Limit the run to 12 total epochs. |
-| 4 | `BRANCH = "phase-6/r3d18-finetune"` | Use the Phase 6 branch for the review run. Set this to `main` after the code is merged. |
+| 4 | `BRANCH = "main"` | Clone the `main` branch. |
 
 #### Cell: Code and dataset
 
@@ -3787,6 +3807,93 @@ if __name__ == "__main__":
 | 47 | `print(json.dumps(run_split(args.checkpoint, args.split, args.data_root), indent=2))` | Run and print. |
 | 50 | `if __name__ == "__main__":` | Run only when started as a program. |
 | 51 | `main()` | Start it. |
+
+### 4.30 `notebooks/10_analysis_demo.ipynb`
+
+Look at the finished model: its test result, its mistakes, and one video scored over time.
+
+#### Cell: the saved test result
+
+```python
+CHECKPOINT = Path("data/mil-r3d18-stage2/best.pt")
+saved = CHECKPOINT.parent / "final-test" / "test_metrics.json"
+
+print(saved.read_text() if saved.is_file() else "No saved result here. See docs/test_results.md.")
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `CHECKPOINT = Path("data/mil-r3d18-stage2/best.pt")` | The fine-tuned model. |
+| 2 | `saved = CHECKPOINT.parent / "final-test" / "test_metrics.json"` | Where `final_run` saved the one test result. |
+| 4 | `print(saved.read_text() if saved.is_file() else "No saved result here. See docs/test_results.md.")` | Print it, or say where to find it. Nothing is scored again. |
+
+#### Cell: the mistakes (optional)
+
+```python
+SHOW_ERRORS = False
+
+if SHOW_ERRORS:
+    from IPython.display import Image, display
+
+    from src import errors
+
+    figures = "data/notebooks/figures"
+    sys.argv = ["errors", "--results", str(CHECKPOINT.parent), "--data-root", str(DATA_ROOT),
+                "--output", figures]
+    errors.main()
+    display(Image(filename=f"{figures}/scores.png"))
+    display(Image(filename=f"{figures}/confusion.png"))
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `SHOW_ERRORS = False` | Off until the trained model is available. |
+| 3 | `if SHOW_ERRORS:` | Run only when switched on. |
+| 4 | `from IPython.display import Image, display` | Import the tools that show a picture under the cell. |
+| 6 | `from src import errors` | Import the error analysis script. |
+| 8 | `figures = "data/notebooks/figures"` | Folder for the figures. |
+| 9 | `sys.argv = ["errors", "--results", str(CHECKPOINT.parent), "--data-root", str(DATA_ROOT),` | Point the script at the model's validation results and the dataset. |
+| 10 | `"--output", figures]` | Save the figures in that folder. |
+| 11 | `errors.main()` | List the false alarms and missed thefts, and save the figures. |
+| 12 | `display(Image(filename=f"{figures}/scores.png"))` | Show every video's score. |
+| 13 | `display(Image(filename=f"{figures}/confusion.png"))` | Show the confusion matrix. |
+
+#### Cell: demo and Grad-CAM (optional)
+
+```python
+SCORE_VIDEO = False
+
+if SCORE_VIDEO:
+    from IPython.display import Image, display
+
+    from src import demo, gradcam
+    from src.data import read_split
+
+    video = DATA_ROOT / read_split("splits/val.csv")[-1]["path"]  # a shoplifting video
+    shared = [str(video), "--checkpoint", str(CHECKPOINT), "--output", "data/notebooks/demo"]
+    sys.argv = ["demo", *shared]
+    demo.main()
+    sys.argv = ["gradcam", *shared]
+    gradcam.main()
+    display(Image(filename=f"data/notebooks/demo/{video.stem}.png"))
+    display(Image(filename=f"data/notebooks/demo/gradcam_{video.stem}.png"))
+```
+
+| Line | Code | What it does |
+| ---: | --- | --- |
+| 1 | `SCORE_VIDEO = False` | Off until the trained model is available. |
+| 3 | `if SCORE_VIDEO:` | Run only when switched on. |
+| 4 | `from IPython.display import Image, display` | Import the tools that show a picture under the cell. |
+| 6 | `from src import demo, gradcam` | Import the demo and Grad-CAM scripts. |
+| 7 | `from src.data import read_split` | Import the split reader. |
+| 9 | `video = DATA_ROOT / read_split("splits/val.csv")[-1]["path"]  # a shoplifting video` | Take the last validation video, which is a shoplifting one. The test set is left alone. |
+| 10 | `shared = [str(video), "--checkpoint", str(CHECKPOINT), "--output", "data/notebooks/demo"]` | Both scripts take the same video, model and output folder. |
+| 11 | `sys.argv = ["demo", *shared]` | Set the demo's arguments. |
+| 12 | `demo.main()` | Save the marked-up video, the score plot and the table. |
+| 13 | `sys.argv = ["gradcam", *shared]` | Set the Grad-CAM arguments. |
+| 14 | `gradcam.main()` | Save the picture of where the model looked. |
+| 15 | `display(Image(filename=f"data/notebooks/demo/{video.stem}.png"))` | Show the score over time. |
+| 16 | `display(Image(filename=f"data/notebooks/demo/gradcam_{video.stem}.png"))` | Show the Grad-CAM picture. |
 
 ## 5. Concepts
 
